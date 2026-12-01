@@ -1,0 +1,650 @@
+import React, { useRef, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  FilePlus,
+  FolderPlus,
+  HardDrive,
+  Play,
+  Save,
+  Smartphone,
+  Trash2,
+} from "lucide-react";
+import type {
+  BackupProgressEvent,
+  BackupType,
+  CompressionMode,
+  CreateBackupJobInput,
+  VolumeInfo,
+} from "@/types/nexa";
+import {
+  api,
+  appendWebLog,
+  formatBytes,
+  isTauriRuntime,
+  saveWebRun,
+} from "@/lib/api";
+import { executeBrowserBackup } from "@/lib/browserBackup";
+
+interface BackupWizardPageProps {
+  volumes: VolumeInfo[];
+  onCreated: (startImmediately: boolean, jobId: string) => void;
+  onBrowserProgress?: (evt: BackupProgressEvent | null) => void;
+}
+
+const STEPS = [
+  "Select Source",
+  "Select Destination",
+  "Backup Options",
+  "Schedule",
+  "Review",
+];
+
+const DEFAULT_EXCLUSIONS = ["*.tmp", "*.temp", "*.log", "*.cache", "Thumbs.db"];
+
+export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
+  volumes,
+  onCreated,
+  onBrowserProgress,
+}) => {
+  const isDesktop = isTauriRuntime();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+
+  const [step, setStep] = useState(0);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [sources, setSources] = useState<string[]>([]);
+  const [browserFiles, setBrowserFiles] = useState<File[]>([]);
+  const [exclusions, setExclusions] = useState<string[]>(DEFAULT_EXCLUSIONS);
+  const [newExclusion, setNewExclusion] = useState("");
+  const [destination, setDestination] = useState(
+    isDesktop ? "" : "Device Download (.tar archive)"
+  );
+  const [backupType, setBackupType] = useState<BackupType>("incremental");
+  const [compression, setCompression] = useState<CompressionMode>("balanced");
+  const [verifyAfter, setVerifyAfter] = useState(true);
+  const [encrypt, setEncrypt] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [scheduleLabel, setScheduleLabel] = useState("Manual");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pickFolders = async () => {
+    if (isDesktop) {
+      const selected = await open({
+        directory: true,
+        multiple: true,
+        title: "Select Folders to Back Up",
+      });
+      if (Array.isArray(selected)) {
+        setSources((prev) => Array.from(new Set([...prev, ...selected])));
+      } else if (typeof selected === "string") {
+        setSources((prev) => Array.from(new Set([...prev, selected])));
+      }
+    } else {
+      folderInputRef.current?.click();
+    }
+  };
+
+  const pickFiles = async () => {
+    if (isDesktop) {
+      const selected = await open({
+        directory: false,
+        multiple: true,
+        title: "Select Files to Back Up",
+      });
+      if (Array.isArray(selected)) {
+        setSources((prev) => Array.from(new Set([...prev, ...selected])));
+      } else if (typeof selected === "string") {
+        setSources((prev) => Array.from(new Set([...prev, selected])));
+      }
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
+
+  const handleBrowserFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    if (picked.length === 0) return;
+    setBrowserFiles((prev) => [...prev, ...picked]);
+    const labels = picked.map(
+      (f) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
+    );
+    setSources((prev) => Array.from(new Set([...prev, ...labels])));
+    e.target.value = "";
+  };
+
+  const pickDestination = async () => {
+    if (!isDesktop) return;
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: "Select Backup Destination Folder",
+    });
+    if (typeof selected === "string") {
+      setDestination(selected);
+    }
+  };
+
+  const handleSave = async (startNow: boolean) => {
+    setError(null);
+    setSaving(true);
+    try {
+      const jobName = name.trim() || `Backup ${new Date().toLocaleDateString()}`;
+      const input: CreateBackupJobInput = {
+        name: jobName,
+        description,
+        source_paths: sources,
+        destination_path: destination,
+        backup_type: backupType,
+        compression,
+        verify_after_backup: verifyAfter,
+        encrypt,
+        exclusions,
+        schedule_label: scheduleLabel,
+      };
+      const created = await api.createJob(input);
+
+      if (startNow) {
+        if (isDesktop) {
+          await api.startJob(created.id);
+        } else {
+          if (browserFiles.length === 0) {
+            throw new Error("Please select files or photos from your device first.");
+          }
+          const { run, archiveBlob, filename } = await executeBrowserBackup(
+            created.id,
+            created.name,
+            browserFiles,
+            verifyAfter,
+            (evt) => onBrowserProgress?.(evt)
+          );
+          saveWebRun(run);
+          appendWebLog(
+            "INFO",
+            "backup",
+            `Completed mobile/web backup '${created.name}' (${run.processed_files} files, ${formatBytes(run.transferred_bytes)})`
+          );
+          onBrowserProgress?.(null);
+
+          // Trigger download of verified .tar archive on mobile/browser
+          const url = URL.createObjectURL(archiveBlob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          a.click();
+          URL.revokeObjectURL(url);
+        }
+      }
+      onCreated(startNow, created.id);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const canNext =
+    (step === 0 && sources.length > 0) ||
+    (step === 1 && destination.trim().length > 0) ||
+    step === 2 ||
+    step === 3;
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      {/* Hidden Browser/Mobile File Inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleBrowserFileChange}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: "", directory: "" } as React.InputHTMLAttributes<HTMLInputElement>)}
+        className="hidden"
+        onChange={handleBrowserFileChange}
+      />
+
+      {/* Stepper */}
+      <div className="bg-card border rounded-lg p-4">
+        <div className="flex items-center justify-between">
+          {STEPS.map((label, idx) => (
+            <div key={label} className="flex items-center gap-2">
+              <div
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold ${
+                  idx < step
+                    ? "bg-emerald-600 text-white"
+                    : idx === step
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {idx < step ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+              </div>
+              <span
+                className={`text-xs font-medium hidden sm:inline ${
+                  idx === step ? "text-foreground" : "text-muted-foreground"
+                }`}
+              >
+                {label}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Step Content */}
+      <div className="bg-card border rounded-lg p-4 md:p-6 space-y-5">
+        {error && (
+          <div className="p-3 rounded-md bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
+        {step === 0 && (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">Step 1: Select Backup Source</h2>
+                <p className="text-xs text-muted-foreground">
+                  {isDesktop
+                    ? "Choose files, folders, or drives on this PC to protect."
+                    : "Choose photos, videos, documents, or folders from your mobile or browser."}
+                </p>
+              </div>
+              {!isDesktop && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-[11px] font-medium shrink-0">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  Mobile / Web Mode
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={pickFiles}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95"
+              >
+                <FilePlus className="w-4 h-4" />
+                {isDesktop ? "Add Files" : "Select Photos / Files"}
+              </button>
+              <button
+                onClick={pickFolders}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border bg-background hover:bg-muted text-xs font-medium"
+              >
+                <FolderPlus className="w-4 h-4" />
+                Add Folders
+              </button>
+            </div>
+
+            {isDesktop && (
+              <div>
+                <div className="text-xs font-medium text-muted-foreground mb-2">
+                  Available Drives (File-Level Backup)
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {volumes.map((v) => (
+                    <button
+                      key={v.mount_point}
+                      onClick={() =>
+                        setSources((prev) => Array.from(new Set([...prev, v.mount_point])))
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border bg-background hover:bg-muted text-xs"
+                    >
+                      <HardDrive className="w-3.5 h-3.5 text-primary" />
+                      <span>{v.mount_point}</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        ({formatBytes(v.total_bytes)})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="border rounded-md divide-y max-h-56 overflow-y-auto">
+              {sources.length === 0 ? (
+                <div className="p-6 text-center text-xs text-muted-foreground">
+                  No sources selected yet.
+                </div>
+              ) : (
+                sources.map((src) => (
+                  <div
+                    key={src}
+                    className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="font-mono truncate">{src}</span>
+                    <button
+                      onClick={() => {
+                        setSources((prev) => prev.filter((s) => s !== src));
+                        setBrowserFiles((prev) =>
+                          prev.filter(
+                            (f) =>
+                              ((f as File & { webkitRelativePath?: string })
+                                .webkitRelativePath || f.name) !== src
+                          )
+                        );
+                      }}
+                      className="text-muted-foreground hover:text-red-600 p-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2 pt-2 border-t">
+              <div className="text-xs font-medium">Exclusion Rules</div>
+              <div className="flex flex-wrap gap-1.5">
+                {exclusions.map((ex) => (
+                  <span
+                    key={ex}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-muted text-xs font-mono"
+                  >
+                    {ex}
+                    <button
+                      onClick={() => setExclusions((prev) => prev.filter((x) => x !== ex))}
+                      className="text-muted-foreground hover:text-foreground ml-1"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newExclusion}
+                  onChange={(e) => setNewExclusion(e.target.value)}
+                  placeholder="Add pattern (e.g. *.iso)"
+                  className="flex-1 px-3 py-1.5 rounded-md border bg-background text-xs"
+                />
+                <button
+                  onClick={() => {
+                    if (newExclusion.trim()) {
+                      setExclusions((prev) =>
+                        Array.from(new Set([...prev, newExclusion.trim()]))
+                      );
+                      setNewExclusion("");
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium"
+                >
+                  Add Rule
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 1 && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold">Step 2: Select Destination</h2>
+              <p className="text-xs text-muted-foreground">
+                {isDesktop
+                  ? "Choose a local drive, external HDD/SSD, or network folder."
+                  : "In Mobile/Web mode, NexaBackup packages your verified files into a standard .tar archive with SHA-256 manifest."}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={destination}
+                onChange={(e) => setDestination(e.target.value)}
+                readOnly={!isDesktop}
+                placeholder="e.g. D:\NexaBackups"
+                className="flex-1 px-3 py-2 rounded-md border bg-background text-xs font-mono"
+              />
+              {isDesktop && (
+                <button
+                  onClick={pickDestination}
+                  className="px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium"
+                >
+                  Browse...
+                </button>
+              )}
+            </div>
+            {isDesktop && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                {volumes.map((v) => (
+                  <button
+                    key={v.mount_point}
+                    onClick={() =>
+                      setDestination(`${v.mount_point.replace(/\\$/, "")}\\NexaBackups`)
+                    }
+                    className="p-3 rounded-md border text-left hover:border-primary transition-colors"
+                  >
+                    <div className="text-xs font-semibold flex items-center justify-between">
+                      <span>
+                        {v.mount_point} {v.name ? `(${v.name})` : ""}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {v.is_removable ? "External / USB" : "Local Drive"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-1">
+                      {formatBytes(v.available_bytes)} available of {formatBytes(v.total_bytes)}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold">Step 3: Backup Options</h2>
+              <p className="text-xs text-muted-foreground">
+                Configure job name, backup strategy, and integrity verification.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium mb-1">Job Name</label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Phone Photos & Docs"
+                  className="w-full px-3 py-2 rounded-md border bg-background text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Backup Strategy</label>
+                <select
+                  value={backupType}
+                  onChange={(e) => setBackupType(e.target.value as BackupType)}
+                  className="w-full px-3 py-2 rounded-md border bg-background text-xs"
+                >
+                  <option value="incremental">Incremental (Recommended)</option>
+                  <option value="differential">Differential</option>
+                  <option value="full">Full Backup</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                id="verify"
+                type="checkbox"
+                checked={verifyAfter}
+                onChange={(e) => setVerifyAfter(e.target.checked)}
+              />
+              <label htmlFor="verify" className="text-xs font-medium">
+                Verify every file with cryptographic hash ({isDesktop ? "BLAKE3" : "SHA-256"})
+              </label>
+            </div>
+
+            <button
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="text-xs text-primary hover:underline"
+            >
+              {showAdvanced ? "Hide Advanced Settings" : "Show Advanced Settings"}
+            </button>
+
+            {showAdvanced && (
+              <div className="p-4 rounded-md border bg-muted/30 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium mb-1">Compression</label>
+                    <select
+                      value={compression}
+                      onChange={(e) => setCompression(e.target.value as CompressionMode)}
+                      className="w-full px-3 py-2 rounded-md border bg-background text-xs"
+                    >
+                      <option value="none">None</option>
+                      <option value="fast">Fast</option>
+                      <option value="balanced">Balanced</option>
+                      <option value="maximum">Maximum</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1">Description</label>
+                    <input
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Optional notes"
+                      className="w-full px-3 py-2 rounded-md border bg-background text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="encrypt"
+                    type="checkbox"
+                    checked={encrypt}
+                    onChange={(e) => setEncrypt(e.target.checked)}
+                  />
+                  <label htmlFor="encrypt" className="text-xs">
+                    Mark job for encrypted vault storage
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold">Step 4: Schedule</h2>
+              <p className="text-xs text-muted-foreground">
+                Select how often this backup should run.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {[
+                "Manual",
+                "Every 15 Minutes",
+                "Every 30 Minutes",
+                "Hourly",
+                "Daily",
+                "Weekly",
+                "Monthly",
+              ].map((opt) => (
+                <button
+                  key={opt}
+                  onClick={() => setScheduleLabel(opt)}
+                  className={`px-3 py-2.5 rounded-md border text-xs font-medium transition-colors ${
+                    scheduleLabel === opt
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "bg-background hover:bg-muted"
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold">Step 5: Review & Confirm</h2>
+              <p className="text-xs text-muted-foreground">
+                Verify your backup configuration before saving or starting.
+              </p>
+            </div>
+            <div className="border rounded-md divide-y text-xs">
+              <div className="p-3 flex justify-between">
+                <span className="text-muted-foreground">Job Name</span>
+                <span className="font-medium">
+                  {name.trim() || `Backup ${new Date().toLocaleDateString()}`}
+                </span>
+              </div>
+              <div className="p-3 flex justify-between gap-4">
+                <span className="text-muted-foreground shrink-0">Sources ({sources.length})</span>
+                <span className="font-mono text-right truncate">{sources.join(", ")}</span>
+              </div>
+              <div className="p-3 flex justify-between gap-4">
+                <span className="text-muted-foreground shrink-0">Destination</span>
+                <span className="font-mono text-right truncate">{destination}</span>
+              </div>
+              <div className="p-3 flex justify-between">
+                <span className="text-muted-foreground">Strategy & Verification</span>
+                <span className="capitalize font-medium">
+                  {backupType} · {verifyAfter ? "Hash Verified" : "No Verify"}
+                </span>
+              </div>
+              <div className="p-3 flex justify-between">
+                <span className="text-muted-foreground">Schedule</span>
+                <span className="font-medium">{scheduleLabel}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="pt-4 border-t flex items-center justify-between">
+          <button
+            disabled={step === 0}
+            onClick={() => setStep((s) => Math.max(0, s - 1))}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium disabled:opacity-40"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            Back
+          </button>
+
+          {step < STEPS.length - 1 ? (
+            <button
+              disabled={!canNext}
+              onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
+              className="inline-flex items-center gap-1 px-4 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium disabled:opacity-40"
+            >
+              Next
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                disabled={saving}
+                onClick={() => handleSave(false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Save Job
+              </button>
+              <button
+                disabled={saving}
+                onClick={() => handleSave(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium"
+              >
+                <Play className="w-3.5 h-3.5" />
+                {saving ? "Backing up..." : "Start Backup"}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,17 @@
+[package]
+name = "nexa-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+nexa-core = { path = "../nexa-core" }
+nexa-db = { path = "../nexa-db" }
+blake3.workspace = true
+walkdir.workspace = true
+globset.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3.14"

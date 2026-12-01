@@ -1,0 +1,16 @@
+{
+  "name": "NexaBackup",
+  "short_name": "NexaBackup",
+  "description": "Fast. Secure. Reliable. Multi-PC & Mobile Backup.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}
