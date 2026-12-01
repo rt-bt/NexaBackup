@@ -47,13 +47,13 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="flex items-center gap-2 shrink-0">
         {!isDesktop && (
           <a
-            href="/downloads/NexaBackup-Setup.ps1"
-            download="NexaBackup-Setup.ps1"
-            title="Download Windows Setup"
+            href="/downloads/NexaBackup.exe"
+            download="NexaBackup.exe"
+            title="Download Windows App (.exe)"
             className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium transition-colors"
           >
             <Download className="w-3.5 h-3.5 text-primary" />
-            <span className="hidden sm:inline">Download Setup</span>
+            <span className="hidden sm:inline">Download .exe</span>
           </a>
         )}
 

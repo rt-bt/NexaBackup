@@ -311,12 +311,12 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 </div>
                 {!isDesktop && (
                   <a
-                    href="/downloads/NexaBackup-Setup.ps1"
-                    download="NexaBackup-Setup.ps1"
+                    href="/downloads/NexaBackup.exe"
+                    download="NexaBackup.exe"
                     className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
                   >
                     <Download className="w-3 h-3" />
-                    Get Windows Desktop App for Full Drive Access
+                    Download NexaBackup.exe for Full Drive Access
                   </a>
                 )}
               </div>

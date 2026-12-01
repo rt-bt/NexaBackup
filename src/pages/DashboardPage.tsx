@@ -72,12 +72,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </p>
           </div>
           <a
-            href="/downloads/NexaBackup-Setup.ps1"
-            download="NexaBackup-Setup.ps1"
+            href="/downloads/NexaBackup.exe"
+            download="NexaBackup.exe"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95 shrink-0"
           >
             <Download className="w-4 h-4" />
-            Download Windows Setup (.ps1)
+            Download NexaBackup.exe (14 MB)
           </a>
         </div>
       )}
