@@ -3,6 +3,7 @@ import {
   Activity,
   CheckCircle2,
   Clock,
+  Download,
   FolderPlus,
   HardDrive,
   Laptop,
@@ -18,7 +19,7 @@ import type {
   NavSection,
   VolumeInfo,
 } from "@/types/nexa";
-import { formatBytes, formatDate } from "@/lib/api";
+import { formatBytes, formatDate, isTauriRuntime } from "@/lib/api";
 import { DeviceStatusBadge, JobStatusBadge } from "@/components/StatusBadge";
 
 interface DashboardPageProps {
@@ -56,9 +57,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const firstRunnableJob = jobs.find((j) => j.status !== "running");
+  const isDesktop = isTauriRuntime();
 
   return (
     <div className="space-y-6">
+      {!isDesktop && (
+        <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-blue-900 dark:text-blue-200">
+              NexaBackup Windows Desktop Setup
+            </h2>
+            <p className="text-xs text-blue-700 dark:text-blue-300">
+              Download and run the automated Windows setup to install NexaBackup, auto-configure defaults, enable full C:\ / D:\ drive &amp; VSS backups, and open locally in your browser &amp; desktop.
+            </p>
+          </div>
+          <a
+            href="/downloads/NexaBackup-Setup.ps1"
+            download="NexaBackup-Setup.ps1"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95 shrink-0"
+          >
+            <Download className="w-4 h-4" />
+            Download Windows Setup (.ps1)
+          </a>
+        </div>
+      )}
       {/* Quick Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-card border rounded-lg p-4">
         <div>

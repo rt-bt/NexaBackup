@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   FilePlus,
   FolderPlus,
   HardDrive,
@@ -106,6 +107,23 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
     }
   };
 
+  const pickDrive = async () => {
+    if (isDesktop) {
+      const selected = await open({
+        directory: true,
+        multiple: true,
+        title: "Select Drive Root (e.g. C:\\, D:\\) to Back Up",
+      });
+      if (Array.isArray(selected)) {
+        setSources((prev) => Array.from(new Set([...prev, ...selected])));
+      } else if (typeof selected === "string") {
+        setSources((prev) => Array.from(new Set([...prev, selected])));
+      }
+    } else {
+      folderInputRef.current?.click();
+    }
+  };
+
   const handleBrowserFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? []);
     if (picked.length === 0) return;
@@ -153,7 +171,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
           await api.startJob(created.id);
         } else {
           if (browserFiles.length === 0) {
-            throw new Error("Please select files or photos from your device first.");
+            throw new Error("Please select files, folders, or a drive from your device first.");
           }
           const { run, archiveBlob, filename } = await executeBrowserBackup(
             created.id,
@@ -170,7 +188,6 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
           );
           onBrowserProgress?.(null);
 
-          // Trigger download of verified .tar archive on mobile/browser
           const url = URL.createObjectURL(archiveBlob);
           const a = document.createElement("a");
           a.href = url;
@@ -195,7 +212,6 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      {/* Hidden Browser/Mobile File Inputs */}
       <input
         ref={fileInputRef}
         type="file"
@@ -212,7 +228,6 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
         onChange={handleBrowserFileChange}
       />
 
-      {/* Stepper */}
       <div className="bg-card border rounded-lg p-4">
         <div className="flex items-center justify-between">
           {STEPS.map((label, idx) => (
@@ -240,7 +255,6 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
         </div>
       </div>
 
-      {/* Step Content */}
       <div className="bg-card border rounded-lg p-4 md:p-6 space-y-5">
         {error && (
           <div className="p-3 rounded-md bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
@@ -254,15 +268,13 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
               <div>
                 <h2 className="text-sm font-semibold">Step 1: Select Backup Source</h2>
                 <p className="text-xs text-muted-foreground">
-                  {isDesktop
-                    ? "Choose files, folders, or drives on this PC to protect."
-                    : "Choose photos, videos, documents, or folders from your mobile or browser."}
+                  Choose individual files, folders, or an entire drive to back up.
                 </p>
               </div>
               {!isDesktop && (
                 <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-[11px] font-medium shrink-0">
                   <Smartphone className="w-3.5 h-3.5" />
-                  Mobile / Web Mode
+                  Web / Mobile Mode
                 </span>
               )}
             </div>
@@ -282,13 +294,34 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 <FolderPlus className="w-4 h-4" />
                 Add Folders
               </button>
+              <button
+                onClick={pickDrive}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border bg-background hover:bg-muted text-xs font-medium"
+              >
+                <HardDrive className="w-4 h-4 text-primary" />
+                Select Drive (File-Level)
+              </button>
             </div>
 
-            {isDesktop && (
-              <div>
-                <div className="text-xs font-medium text-muted-foreground mb-2">
-                  Available Drives (File-Level Backup)
+            {/* Drive Backup Section (Always Visible) */}
+            <div className="p-3 rounded-md border bg-muted/25 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-medium">
+                  Drive Backup (C:\, D:\, External &amp; USB Drives)
                 </div>
+                {!isDesktop && (
+                  <a
+                    href="/downloads/NexaBackup-Setup.ps1"
+                    download="NexaBackup-Setup.ps1"
+                    className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
+                  >
+                    <Download className="w-3 h-3" />
+                    Get Windows Desktop App for Full Drive Access
+                  </a>
+                )}
+              </div>
+
+              {isDesktop ? (
                 <div className="flex flex-wrap gap-2">
                   {volumes.map((v) => (
                     <button
@@ -306,8 +339,12 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  In browser mode, click <strong>Select Drive (File-Level)</strong> to pick a drive root folder, or download the <strong>Windows Desktop Setup</strong> for direct C:\ / D:\ / VSS drive backup.
+                </p>
+              )}
+            </div>
 
             <div className="border rounded-md divide-y max-h-56 overflow-y-auto">
               {sources.length === 0 ? (
@@ -454,7 +491,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Phone Photos & Docs"
+                  placeholder="e.g. Drive D & Documents"
                   className="w-full px-3 py-2 rounded-md border bg-background text-xs"
                 />
               </div>

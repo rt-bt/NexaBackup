@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { Bell, Menu, Moon, Plus, Sun } from "lucide-react";
+import { Bell, Download, Menu, Moon, Plus, Sun } from "lucide-react";
 import type { LogEntry, NavSection } from "@/types/nexa";
-import { formatDate } from "@/lib/api";
+import { formatDate, isTauriRuntime } from "@/lib/api";
 
 interface TopBarProps {
   title: string;
@@ -24,6 +24,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const recentAlerts = logs.slice(0, 8);
+  const isDesktop = isTauriRuntime();
 
   return (
     <header className="h-14 shrink-0 border-b bg-card px-4 md:px-6 flex items-center justify-between gap-2 relative">
@@ -44,6 +45,18 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        {!isDesktop && (
+          <a
+            href="/downloads/NexaBackup-Setup.ps1"
+            download="NexaBackup-Setup.ps1"
+            title="Download Windows Setup"
+            className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-primary" />
+            <span className="hidden sm:inline">Download Setup</span>
+          </a>
+        )}
+
         <button
           onClick={() => onNavigate("backup")}
           className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95 transition-opacity"
