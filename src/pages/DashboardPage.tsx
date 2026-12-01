@@ -9,6 +9,7 @@ import {
   Laptop,
   Play,
   Plus,
+  Smartphone,
   XCircle,
 } from "lucide-react";
 import type {
@@ -71,14 +72,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               Download and run the automated Windows setup to install NexaBackup, auto-configure defaults, enable full C:\ / D:\ drive &amp; VSS backups, and open locally in your browser &amp; desktop.
             </p>
           </div>
-          <a
-            href="/downloads/NexaBackup.exe"
-            download="NexaBackup.exe"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95 shrink-0"
-          >
-            <Download className="w-4 h-4" />
-            Download NexaBackup.exe (14 MB)
-          </a>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href="/downloads/NexaBackup.exe"
+              download="NexaBackup.exe"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95"
+            >
+              <Download className="w-4 h-4" />
+              Download Windows (.exe)
+            </a>
+            <a
+              href="https://github.com/rt-bt/NexaBackup/releases/latest/download/NexaBackup.apk"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border bg-card hover:bg-muted text-xs font-medium"
+            >
+              <Smartphone className="w-4 h-4 text-emerald-600" />
+              Download Android (.apk)
+            </a>
+          </div>
         </div>
       )}
       {/* Quick Actions Bar */}
