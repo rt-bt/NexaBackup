@@ -52,6 +52,20 @@ pub enum CompressionMode {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+pub enum BackupFormat {
+    Direct,
+    Zip,
+    Rar,
+}
+
+impl Default for BackupFormat {
+    fn default() -> Self {
+        Self::Direct
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum JobStatus {
     Idle,
     Running,
@@ -71,6 +85,8 @@ pub struct BackupJob {
     pub destination_path: String,
     pub destination_device_id: String,
     pub backup_type: BackupType,
+    #[serde(default)]
+    pub backup_format: BackupFormat,
     pub compression: CompressionMode,
     pub verify_after_backup: bool,
     pub encrypt: bool,
@@ -93,6 +109,8 @@ pub struct CreateBackupJobInput {
     pub source_paths: Vec<String>,
     pub destination_path: String,
     pub backup_type: BackupType,
+    #[serde(default)]
+    pub backup_format: BackupFormat,
     pub compression: CompressionMode,
     pub verify_after_backup: bool,
     pub encrypt: bool,

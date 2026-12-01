@@ -2,7 +2,7 @@ pub mod migrations;
 
 use chrono::Utc;
 use nexa_core::{
-    AppSettings, BackupFileIssue, BackupJob, BackupRun, BackupType, CompressionMode,
+    AppSettings, BackupFileIssue, BackupFormat, BackupJob, BackupRun, BackupType, CompressionMode,
     CreateBackupJobInput, DashboardStats, Device, DeviceStatus, DeviceType, JobStatus, LogEntry,
     NexaError, Result, StorageLocation, SystemInfo,
 };
@@ -153,11 +153,12 @@ impl Database {
             .map_err(|e| NexaError::Database(e.to_string()))?;
 
         let btype = enum_to_str(&input.backup_type);
+        let bfmt = enum_to_str(&input.backup_format);
         let comp = enum_to_str(&input.compression);
 
         conn.execute(
-            "INSERT INTO backup_jobs (id, name, description, source_paths_json, destination_path, destination_device_id, backup_type, compression, verify_after_backup, encrypt, exclusions_json, schedule_cron, schedule_label, status, last_size_bytes, last_file_count, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, ?12, 'idle', 0, 0, ?13, ?13)",
+            "INSERT INTO backup_jobs (id, name, description, source_paths_json, destination_path, destination_device_id, backup_type, backup_format, compression, verify_after_backup, encrypt, exclusions_json, schedule_cron, schedule_label, status, last_size_bytes, last_file_count, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, ?13, 'idle', 0, 0, ?14, ?14)",
             params![
                 id,
                 input.name.trim(),
@@ -166,6 +167,7 @@ impl Database {
                 input.destination_path.trim(),
                 local_device_id,
                 btype,
+                bfmt,
                 comp,
                 input.verify_after_backup as i32,
                 input.encrypt as i32,
@@ -191,7 +193,7 @@ impl Database {
     pub fn get_job(&self, job_id: &str) -> Result<Option<BackupJob>> {
         let conn = self.lock()?;
         conn.query_row(
-            "SELECT id, name, description, source_paths_json, destination_path, destination_device_id, backup_type, compression, verify_after_backup, encrypt, exclusions_json, schedule_cron, schedule_label, status, last_run_at, next_run_at, last_size_bytes, last_file_count, created_at, updated_at FROM backup_jobs WHERE id = ?1",
+            "SELECT id, name, description, source_paths_json, destination_path, destination_device_id, backup_type, compression, verify_after_backup, encrypt, exclusions_json, schedule_cron, schedule_label, status, last_run_at, next_run_at, last_size_bytes, last_file_count, created_at, updated_at, COALESCE(backup_format, 'direct') FROM backup_jobs WHERE id = ?1",
             params![job_id],
             Self::row_to_job,
         )
@@ -202,7 +204,7 @@ impl Database {
     pub fn list_jobs(&self) -> Result<Vec<BackupJob>> {
         let conn = self.lock()?;
         let mut stmt = conn
-            .prepare("SELECT id, name, description, source_paths_json, destination_path, destination_device_id, backup_type, compression, verify_after_backup, encrypt, exclusions_json, schedule_cron, schedule_label, status, last_run_at, next_run_at, last_size_bytes, last_file_count, created_at, updated_at FROM backup_jobs ORDER BY updated_at DESC")
+            .prepare("SELECT id, name, description, source_paths_json, destination_path, destination_device_id, backup_type, compression, verify_after_backup, encrypt, exclusions_json, schedule_cron, schedule_label, status, last_run_at, next_run_at, last_size_bytes, last_file_count, created_at, updated_at, COALESCE(backup_format, 'direct') FROM backup_jobs ORDER BY updated_at DESC")
             .map_err(|e| NexaError::Database(e.to_string()))?;
         let rows = stmt
             .query_map([], Self::row_to_job)
@@ -640,6 +642,7 @@ impl Database {
         let btype_str: String = row.get(6)?;
         let comp_str: String = row.get(7)?;
         let status_str: String = row.get(13)?;
+        let bfmt_str: String = row.get(20)?;
 
         Ok(BackupJob {
             id: row.get(0)?,
@@ -650,6 +653,8 @@ impl Database {
             destination_device_id: row.get(5)?,
             backup_type: serde_json::from_str(&format!("\"{btype_str}\""))
                 .unwrap_or(BackupType::Incremental),
+            backup_format: serde_json::from_str(&format!("\"{bfmt_str}\""))
+                .unwrap_or(BackupFormat::Direct),
             compression: serde_json::from_str(&format!("\"{comp_str}\""))
                 .unwrap_or(CompressionMode::Balanced),
             verify_after_backup: row.get::<_, i32>(8)? != 0,

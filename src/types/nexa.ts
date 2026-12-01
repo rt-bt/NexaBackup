@@ -22,6 +22,7 @@ export interface Device {
 }
 
 export type BackupType = "full" | "incremental" | "differential";
+export type BackupFormat = "direct" | "zip" | "rar";
 export type CompressionMode = "none" | "fast" | "balanced" | "maximum";
 export type JobStatus =
   | "idle"
@@ -40,6 +41,7 @@ export interface BackupJob {
   destination_path: string;
   destination_device_id: string;
   backup_type: BackupType;
+  backup_format: BackupFormat;
   compression: CompressionMode;
   verify_after_backup: boolean;
   encrypt: boolean;
@@ -61,6 +63,7 @@ export interface CreateBackupJobInput {
   source_paths: string[];
   destination_path: string;
   backup_type: BackupType;
+  backup_format: BackupFormat;
   compression: CompressionMode;
   verify_after_backup: boolean;
   encrypt: boolean;

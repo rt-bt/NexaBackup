@@ -218,5 +218,17 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         .map_err(|e| NexaError::Database(e.to_string()))?;
     }
 
+    if current_version < 2 {
+        let _ = conn.execute(
+            "ALTER TABLE backup_jobs ADD COLUMN backup_format TEXT NOT NULL DEFAULT 'direct'",
+            [],
+        );
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (2, datetime('now'))",
+            [],
+        )
+        .map_err(|e| NexaError::Database(e.to_string()))?;
+    }
+
     Ok(())
 }

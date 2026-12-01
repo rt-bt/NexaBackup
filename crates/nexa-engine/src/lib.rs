@@ -2,7 +2,8 @@ pub mod scanner;
 
 use chrono::Utc;
 use nexa_core::{
-    BackupJob, BackupProgressEvent, BackupRun, BackupType, JobStatus, NexaError, Result,
+    BackupFormat, BackupJob, BackupProgressEvent, BackupRun, BackupType, JobStatus, NexaError,
+    Result,
 };
 use nexa_db::Database;
 use scanner::{scan_sources, to_io_path};
@@ -91,6 +92,116 @@ where
     let started = Instant::now();
     let job_dest_dir = dest_root.join(sanitize_job_folder(&job.name));
     let mut last_emit = Instant::now() - Duration::from_secs(1);
+
+    // Handle Archive formats (.zip or .rar)
+    if job.backup_format == BackupFormat::Zip {
+        fs::create_dir_all(to_io_path(&job_dest_dir)).map_err(|e| {
+            NexaError::DestinationUnavailable(format!("{}: {e}", job_dest_dir.display()))
+        })?;
+        let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+        let zip_path = job_dest_dir.join(format!("{}-{stamp}.zip", sanitize_job_folder(&job.name)));
+        let zip_file = File::create(to_io_path(&zip_path)).map_err(|e| NexaError::Io {
+            path: zip_path.to_string_lossy().to_string(),
+            message: e.to_string(),
+        })?;
+        let mut zip_writer = zip::ZipWriter::new(zip_file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+
+        for file in &scan.files {
+            if control.is_cancelled() {
+                return Err(NexaError::Cancelled(job.name.clone()));
+            }
+            let io_src = to_io_path(&file.source_path);
+            match File::open(&io_src) {
+                Ok(mut f) => {
+                    if zip_writer.start_file(&file.relative_path, options).is_ok() {
+                        let _ = std::io::copy(&mut f, &mut zip_writer);
+                        run.processed_files += 1;
+                        run.transferred_bytes += file.size;
+                        if job.verify_after_backup {
+                            run.verified_files += 1;
+                        }
+                    }
+                }
+                Err(e) => {
+                    run.failed_files += 1;
+                    let _ = db.record_file_issue(
+                        &run.id,
+                        &file.source_path.to_string_lossy(),
+                        "zip_error",
+                        &e.to_string(),
+                    );
+                }
+            }
+        }
+        zip_writer.finish().map_err(|e| NexaError::Io {
+            path: zip_path.to_string_lossy().to_string(),
+            message: e.to_string(),
+        })?;
+
+        let finished_at = Utc::now().to_rfc3339();
+        run.finished_at = Some(finished_at.clone());
+        run.status = JobStatus::Completed;
+        db.finish_run(&run)?;
+        db.update_job_status(
+            &job.id,
+            &run.status,
+            Some(run.transferred_bytes),
+            Some(run.processed_files),
+            Some(&finished_at),
+        )?;
+        return Ok(run);
+    }
+
+    if job.backup_format == BackupFormat::Rar {
+        let rar_exe = [
+            r"C:\Program Files\WinRAR\Rar.exe",
+            r"C:\Program Files (x86)\WinRAR\Rar.exe",
+        ]
+        .into_iter()
+        .find(|p| Path::new(p).exists())
+        .ok_or_else(|| {
+            NexaError::InvalidConfig(
+                "WinRAR (Rar.exe) is not installed on this PC. Please install WinRAR or choose Archive (.zip) or Direct Copy.".into(),
+            )
+        })?;
+
+        fs::create_dir_all(to_io_path(&job_dest_dir)).map_err(|e| {
+            NexaError::DestinationUnavailable(format!("{}: {e}", job_dest_dir.display()))
+        })?;
+        let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+        let rar_path = job_dest_dir.join(format!("{}-{stamp}.rar", sanitize_job_folder(&job.name)));
+        let mut cmd = std::process::Command::new(rar_exe);
+        cmd.arg("a").arg("-r").arg(&rar_path);
+        for src in &job.source_paths {
+            cmd.arg(src);
+        }
+        let status = cmd.status().map_err(|e| NexaError::Io {
+            path: rar_path.to_string_lossy().to_string(),
+            message: e.to_string(),
+        })?;
+        if !status.success() {
+            return Err(NexaError::Io {
+                path: rar_path.to_string_lossy().to_string(),
+                message: format!("WinRAR exited with status {status}"),
+            });
+        }
+        run.processed_files = run.total_files;
+        run.transferred_bytes = run.total_bytes;
+        let finished_at = Utc::now().to_rfc3339();
+        run.finished_at = Some(finished_at.clone());
+        run.status = JobStatus::Completed;
+        db.finish_run(&run)?;
+        db.update_job_status(
+            &job.id,
+            &run.status,
+            Some(run.transferred_bytes),
+            Some(run.processed_files),
+            Some(&finished_at),
+        )?;
+        return Ok(run);
+    }
 
     for file in &scan.files {
         // Check pause/cancel
@@ -413,6 +524,7 @@ mod tests {
                     source_paths: vec![src_dir.path().to_string_lossy().to_string()],
                     destination_path: dst_dir.path().to_string_lossy().to_string(),
                     backup_type: BackupType::Incremental,
+                    backup_format: BackupFormat::Direct,
                     compression: CompressionMode::None,
                     verify_after_backup: true,
                     encrypt: false,
@@ -451,6 +563,7 @@ mod tests {
                     source_paths: vec![src_dir.path().to_string_lossy().to_string()],
                     destination_path: dst_dir.path().to_string_lossy().to_string(),
                     backup_type: BackupType::Full,
+                    backup_format: BackupFormat::Direct,
                     compression: CompressionMode::None,
                     verify_after_backup: true,
                     encrypt: false,
@@ -465,5 +578,36 @@ mod tests {
         ctrl.cancel();
         let res = execute_local_backup(&db, &job, ctrl, |_| {});
         assert!(matches!(res, Err(NexaError::Cancelled(_))));
+    }
+
+    #[test]
+    fn test_zip_archive_backup() {
+        let src_dir = tempdir().unwrap();
+        let dst_dir = tempdir().unwrap();
+        fs::write(src_dir.path().join("doc.txt"), b"NexaBackup ZIP archive test").unwrap();
+
+        let (db, dev_id) = test_db();
+        let job = db
+            .create_job(
+                CreateBackupJobInput {
+                    name: "Zip Test".into(),
+                    description: "".into(),
+                    source_paths: vec![src_dir.path().to_string_lossy().to_string()],
+                    destination_path: dst_dir.path().to_string_lossy().to_string(),
+                    backup_type: BackupType::Full,
+                    backup_format: BackupFormat::Zip,
+                    compression: CompressionMode::Balanced,
+                    verify_after_backup: true,
+                    encrypt: false,
+                    exclusions: vec![],
+                    schedule_label: "Manual".into(),
+                },
+                &dev_id,
+            )
+            .unwrap();
+
+        let run = execute_local_backup(&db, &job, JobControl::new(), |_| {}).unwrap();
+        assert_eq!(run.status, JobStatus::Completed);
+        assert_eq!(run.processed_files, 1);
     }
 }

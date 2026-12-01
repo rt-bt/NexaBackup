@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type {
+  BackupFormat,
   BackupProgressEvent,
   BackupType,
   CompressionMode,
@@ -65,6 +66,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
     isDesktop ? "" : "Device Download (.tar archive)"
   );
   const [backupType, setBackupType] = useState<BackupType>("incremental");
+  const [backupFormat, setBackupFormat] = useState<BackupFormat>("direct");
   const [compression, setCompression] = useState<CompressionMode>("balanced");
   const [verifyAfter, setVerifyAfter] = useState(true);
   const [encrypt, setEncrypt] = useState(false);
@@ -158,6 +160,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
         source_paths: sources,
         destination_path: destination,
         backup_type: backupType,
+        backup_format: backupFormat,
         compression,
         verify_after_backup: verifyAfter,
         encrypt,
@@ -507,6 +510,32 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                   <option value="full">Full Backup</option>
                 </select>
               </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium mb-1">
+                  Backup Output Format (Direct vs Archive)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    { id: "direct", title: "Direct Files & Folders", desc: "Original folder structure" },
+                    { id: "zip", title: "Archive (.zip)", desc: "WinRAR & Windows compatible" },
+                    { id: "rar", title: "Archive (.rar)", desc: "Uses WinRAR if installed" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBackupFormat(opt.id as BackupFormat)}
+                      className={`p-2.5 rounded-md border text-left transition-colors ${
+                        backupFormat === opt.id
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "bg-background hover:bg-muted"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">{opt.title}</div>
+                      <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center gap-2">
@@ -628,9 +657,10 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 <span className="font-mono text-right truncate">{destination}</span>
               </div>
               <div className="p-3 flex justify-between">
-                <span className="text-muted-foreground">Strategy & Verification</span>
+                <span className="text-muted-foreground">Strategy &amp; Format</span>
                 <span className="capitalize font-medium">
-                  {backupType} · {verifyAfter ? "Hash Verified" : "No Verify"}
+                  {backupType} · {backupFormat === "direct" ? "Direct Files/Folders" : `.${backupFormat} Archive`} ·{" "}
+                  {verifyAfter ? "Hash Verified" : "No Verify"}
                 </span>
               </div>
               <div className="p-3 flex justify-between">

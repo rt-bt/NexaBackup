@@ -221,10 +221,10 @@ pub fn run() {
             // Auto-install to %LOCALAPPDATA%\NexaBackup and create Desktop + Start Menu icons
             setup::ensure_windows_shortcuts();
 
-            // Start local browser companion server and open in default browser
-            if let Some(local_url) = local_web::start_local_web_server(app.handle().clone()) {
-                setup::open_in_default_browser(&local_url);
-            }
+            // Start local browser companion server and always open in default browser
+            let _ = local_web::start_local_web_server(app.handle().clone());
+            let local_url = format!("http://127.0.0.1:{}", local_web::LOCAL_WEB_PORT);
+            setup::open_in_default_browser(&local_url);
 
             let open_item = MenuItem::with_id(app, "open", "Open NexaBackup", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;

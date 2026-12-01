@@ -181,6 +181,7 @@ export const api = {
       destination_path: input.destination_path || "Browser Download (.tar)",
       destination_device_id: "web-local-device",
       backup_type: input.backup_type,
+      backup_format: input.backup_format,
       compression: input.compression,
       verify_after_backup: input.verify_after_backup,
       encrypt: input.encrypt,

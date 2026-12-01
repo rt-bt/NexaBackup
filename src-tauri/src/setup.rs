@@ -63,11 +63,10 @@ pub fn ensure_windows_shortcuts() {
 pub fn open_in_default_browser(url: &str) {
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let _ = Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .creation_flags(CREATE_NO_WINDOW)
+        // Use rundll32 url.dll,FileProtocolHandler which reliably opens the default browser
+        // even when launched from a GUI subsystem app without a console window.
+        let _ = Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url])
             .spawn();
     }
 }
