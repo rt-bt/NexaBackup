@@ -57,9 +57,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="hidden sm:inline">Windows .exe</span>
             </a>
             <a
-              href="https://github.com/rt-bt/NexaBackup/releases/latest/download/NexaBackup.apk"
-              target="_blank"
-              rel="noreferrer"
+              href="/downloads/NexaBackup.apk"
+              download="NexaBackup.apk"
               title="Download Android APK"
               className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium transition-colors"
             >

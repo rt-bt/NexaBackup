@@ -82,9 +82,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               Download Windows (.exe)
             </a>
             <a
-              href="https://github.com/rt-bt/NexaBackup/releases/latest/download/NexaBackup.apk"
-              target="_blank"
-              rel="noreferrer"
+              href="/downloads/NexaBackup.apk"
+              download="NexaBackup.apk"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border bg-card hover:bg-muted text-xs font-medium"
             >
               <Smartphone className="w-4 h-4 text-emerald-600" />
