@@ -1,3 +1,6 @@
+mod local_web;
+mod setup;
+
 use nexa_core::{
     logging::init_logging,
     platform::{app_data_dir, detect_system_info, list_volumes},
@@ -215,6 +218,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(|app| {
+            // Auto-install to %LOCALAPPDATA%\NexaBackup and create Desktop + Start Menu icons
+            setup::ensure_windows_shortcuts();
+
+            // Start local browser companion server and open in default browser
+            if let Some(local_url) = local_web::start_local_web_server(app.handle().clone()) {
+                setup::open_in_default_browser(&local_url);
+            }
+
             let open_item = MenuItem::with_id(app, "open", "Open NexaBackup", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
