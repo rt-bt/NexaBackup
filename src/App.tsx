@@ -115,11 +115,15 @@ export function App() {
       });
       refreshAll();
     });
+    const unlistenDevices = listen("devices-updated", () => {
+      refreshAll();
+    });
 
     return () => {
       unlistenProgress.then((f) => f());
       unlistenFinished.then((f) => f());
       unlistenError.then((f) => f());
+      unlistenDevices.then((f) => f());
     };
   }, [refreshAll]);
 
@@ -222,7 +226,11 @@ export function App() {
             />
           )}
           {section === "devices" && (
-            <DevicesPage devices={devices} systemInfo={systemInfo} />
+            <DevicesPage
+              devices={devices}
+              systemInfo={systemInfo}
+              onRefresh={refreshAll}
+            />
           )}
           {section === "storage" && (
             <StoragePage

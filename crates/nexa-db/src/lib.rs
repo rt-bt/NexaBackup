@@ -133,6 +133,57 @@ impl Database {
         Ok(out)
     }
 
+    pub fn upsert_remote_device(
+        &self,
+        id: &str,
+        name: &str,
+        hostname: &str,
+        os_version: &str,
+        device_type: &DeviceType,
+        ip_address: Option<&str>,
+    ) -> Result<Device> {
+        let conn = self.lock()?;
+        let now = Utc::now().to_rfc3339();
+        let dtype_str = enum_to_str(device_type);
+        let group_name = if *device_type == DeviceType::WindowsServer {
+            "Servers"
+        } else {
+            "Remote Devices"
+        };
+
+        conn.execute(
+            "INSERT INTO devices (id, name, hostname, os_version, device_type, group_name, ip_address, status, is_local, last_seen_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'online', 0, ?8, ?8)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, hostname = excluded.hostname, os_version = excluded.os_version, ip_address = excluded.ip_address, status = 'online', last_seen_at = excluded.last_seen_at",
+            params![id, name, hostname, os_version, dtype_str, group_name, ip_address, now],
+        )
+        .map_err(|e| NexaError::Database(e.to_string()))?;
+
+        Ok(Device {
+            id: id.to_string(),
+            name: name.to_string(),
+            hostname: hostname.to_string(),
+            os_version: os_version.to_string(),
+            device_type: device_type.clone(),
+            group_name: group_name.to_string(),
+            ip_address: ip_address.map(|s| s.to_string()),
+            status: DeviceStatus::Online,
+            is_local: false,
+            last_seen_at: now.clone(),
+            created_at: now,
+        })
+    }
+
+    pub fn remove_device(&self, device_id: &str) -> Result<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "DELETE FROM devices WHERE id = ?1 AND is_local = 0",
+            params![device_id],
+        )
+        .map_err(|e| NexaError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     pub fn create_job(&self, input: CreateBackupJobInput, local_device_id: &str) -> Result<BackupJob> {
         if input.name.trim().is_empty() {
             return Err(NexaError::InvalidConfig("Job name cannot be empty".into()));

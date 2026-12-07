@@ -182,6 +182,12 @@ export interface SystemInfo {
   data_dir: string;
 }
 
+export interface PairingInfo {
+  lan_ip: string;
+  port: number;
+  pairing_code: string;
+}
+
 export type NavSection =
   | "dashboard"
   | "backup"

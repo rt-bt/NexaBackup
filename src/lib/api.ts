@@ -8,6 +8,7 @@ import type {
   DashboardStats,
   Device,
   LogEntry,
+  PairingInfo,
   StorageLocation,
   SystemInfo,
   VolumeInfo,
@@ -23,6 +24,9 @@ const WEB_KEYS = {
   logs: "nexabackup_web_logs",
   settings: "nexabackup_web_settings",
   storage: "nexabackup_web_storage",
+  pairedHost: "nexabackup_paired_host",
+  pairedDevices: "nexabackup_paired_devices",
+  mobileDeviceId: "nexabackup_mobile_device_id",
 };
 
 function readStore<T>(key: string, fallback: T): T {
@@ -143,11 +147,12 @@ export const api = {
     if (isTauriRuntime()) return invoke<DashboardStats>("get_dashboard_stats");
     const jobs = readStore<BackupJob[]>(WEB_KEYS.jobs, []);
     const runs = readStore<BackupRun[]>(WEB_KEYS.runs, []);
+    const devices = await api.listDevices();
     const totalBytes = jobs.reduce((acc, j) => acc + j.last_size_bytes, 0);
     return {
-      total_devices: 1,
-      online_devices: 1,
-      offline_devices: 0,
+      total_devices: devices.length,
+      online_devices: devices.filter((d) => d.status === "online").length,
+      offline_devices: devices.filter((d) => d.status !== "online").length,
       total_backup_bytes: totalBytes,
       total_storage_used_bytes: totalBytes,
       total_jobs: jobs.length,
@@ -160,8 +165,117 @@ export const api = {
     };
   },
 
+  getPairingInfo: async (): Promise<PairingInfo | null> => {
+    if (isTauriRuntime()) return invoke<PairingInfo>("get_pairing_info");
+    return null;
+  },
+
+  pairRemoteDevice: async (params: {
+    name: string;
+    hostname: string;
+    os_version: string;
+    device_type: Device["device_type"];
+    ip_address?: string;
+  }): Promise<Device> => {
+    if (isTauriRuntime()) {
+      return invoke<Device>("pair_remote_device", {
+        name: params.name,
+        hostname: params.hostname,
+        osVersion: params.os_version,
+        deviceType: params.device_type,
+        ipAddress: params.ip_address ?? null,
+      });
+    }
+    const now = new Date().toISOString();
+    const dev: Device = {
+      id: `manual-${crypto.randomUUID().slice(0, 8)}`,
+      name: params.name,
+      hostname: params.hostname,
+      os_version: params.os_version,
+      device_type: params.device_type,
+      group_name: "Remote Devices",
+      ip_address: params.ip_address ?? null,
+      status: "online",
+      is_local: false,
+      last_seen_at: now,
+      created_at: now,
+    };
+    const list = readStore<Device[]>(WEB_KEYS.pairedDevices, []);
+    list.push(dev);
+    writeStore(WEB_KEYS.pairedDevices, list);
+    return dev;
+  },
+
+  pairWithPcLan: async (
+    pcIp: string,
+    pairingCode: string,
+    deviceName: string
+  ): Promise<Device[]> => {
+    const cleanHost = pcIp.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+    const targetUrl = cleanHost.includes(":")
+      ? `http://${cleanHost}/api/pair`
+      : `http://${cleanHost}:17420/api/pair`;
+
+    let mobileId = localStorage.getItem(WEB_KEYS.mobileDeviceId);
+    if (!mobileId) {
+      mobileId = `mobile-${crypto.randomUUID().slice(0, 8)}`;
+      localStorage.setItem(WEB_KEYS.mobileDeviceId, mobileId);
+    }
+
+    const res = await fetch(targetUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        device_id: mobileId,
+        device_name: deviceName.trim() || webDevice().name,
+        hostname: deviceName.trim() || "Mobile-Device",
+        os_version: typeof navigator !== "undefined" ? navigator.platform || "Android/Mobile" : "Mobile",
+        device_type: "laptop",
+        pairing_code: pairingCode.trim(),
+      }),
+    });
+
+    const data = (await res.json()) as { ok: boolean; message: string; devices: Device[] };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.message || "Pairing failed");
+    }
+
+    const baseHost = cleanHost.includes(":") ? `http://${cleanHost}` : `http://${cleanHost}:17420`;
+    localStorage.setItem(WEB_KEYS.pairedHost, baseHost);
+    writeStore(WEB_KEYS.pairedDevices, data.devices);
+    appendWebLog("INFO", "devices", `Paired with PC at ${baseHost}`);
+    return data.devices;
+  },
+
+  removeDevice: async (deviceId: string): Promise<void> => {
+    if (isTauriRuntime()) return invoke<void>("remove_device", { deviceId });
+    const list = readStore<Device[]>(WEB_KEYS.pairedDevices, []).filter((d) => d.id !== deviceId);
+    writeStore(WEB_KEYS.pairedDevices, list);
+  },
+
   listDevices: async (): Promise<Device[]> => {
     if (isTauriRuntime()) return invoke<Device[]>("list_devices");
+
+    // 1. If opened from PC's local/LAN web server (port 17420) or paired with a PC LAN host, fetch live devices
+    const pairedHost = localStorage.getItem(WEB_KEYS.pairedHost);
+    const sameOriginApi =
+      typeof location !== "undefined" && location.port === "17420" ? "" : pairedHost;
+
+    if (sameOriginApi !== null) {
+      try {
+        const res = await fetch(`${sameOriginApi}/api/devices`);
+        if (res.ok) {
+          const live = (await res.json()) as Device[];
+          writeStore(WEB_KEYS.pairedDevices, live);
+          return live;
+        }
+      } catch {
+        // Fallback to cached paired devices if PC is temporarily unreachable
+      }
+    }
+
+    const cached = readStore<Device[]>(WEB_KEYS.pairedDevices, []);
+    if (cached.length > 0) return cached;
     return [webDevice()];
   },
 
