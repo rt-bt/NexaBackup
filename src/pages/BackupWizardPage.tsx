@@ -69,6 +69,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
   const [browserFiles, setBrowserFiles] = useState<File[]>([]);
   const [customCount, setCustomCount] = useState("1");
   const [customUnit, setCustomUnit] = useState<"Minutes" | "Hours" | "Days">("Hours");
+  const [keepForever, setKeepForever] = useState(false);
   const [exclusions, setExclusions] = useState<string[]>(DEFAULT_EXCLUSIONS);
   const [newExclusion, setNewExclusion] = useState("");
   const [destination, setDestination] = useState(
@@ -194,7 +195,9 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
         compression,
         verify_after_backup: verifyAfter,
         encrypt,
-        exclusions,
+        exclusions: keepForever
+          ? Array.from(new Set([...exclusions, "__NEXA_KEEP_FOREVER__"]))
+          : exclusions,
         schedule_label: scheduleLabel,
       };
       const created = await api.createJob(input);
@@ -612,13 +615,14 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
               </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium mb-1">
-                  Backup Output Format (Direct vs Archive)
+                  Backup Output Format (Raw Folder / Archive / ISO)
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                   {[
-                    { id: "direct", title: "Direct Files & Folders", desc: "Original folder structure" },
-                    { id: "zip", title: "Archive (.zip)", desc: "WinRAR & Windows compatible" },
+                    { id: "direct", title: "Raw Same Folder", desc: "Exact original files & folders" },
+                    { id: "zip", title: "Archive (.zip)", desc: "Standard compressed ZIP" },
                     { id: "rar", title: "Archive (.rar)", desc: "Uses WinRAR if installed" },
+                    { id: "iso", title: "Disk Image (.iso)", desc: "Mountable ISO-9660 image" },
                   ].map((opt) => (
                     <button
                       key={opt.id}
@@ -638,16 +642,29 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <input
-                id="verify"
-                type="checkbox"
-                checked={verifyAfter}
-                onChange={(e) => setVerifyAfter(e.target.checked)}
-              />
-              <label htmlFor="verify" className="text-xs font-medium">
-                Verify every file with cryptographic hash ({isDesktop ? "BLAKE3" : "SHA-256"})
-              </label>
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <input
+                  id="verify"
+                  type="checkbox"
+                  checked={verifyAfter}
+                  onChange={(e) => setVerifyAfter(e.target.checked)}
+                />
+                <label htmlFor="verify" className="text-xs font-medium">
+                  Verify every file with cryptographic hash ({isDesktop ? "BLAKE3" : "SHA-256"})
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="keep-forever"
+                  type="checkbox"
+                  checked={keepForever}
+                  onChange={(e) => setKeepForever(e.target.checked)}
+                />
+                <label htmlFor="keep-forever" className="text-xs font-medium">
+                  Protect from 50-day auto-delete (Keep Forever — uncheck to auto-delete after 50 days)
+                </label>
+              </div>
             </div>
 
             <button
@@ -707,7 +724,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 Select minute-wise, hour-wise, or day-wise automatic backup &amp; transfer to your chosen PC.
               </p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               {[
                 "Manual",
                 "Every 1 Minute",
@@ -716,7 +733,9 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 "Every 30 Minutes",
                 "Hourly",
                 "Daily",
-                "Weekly",
+                "Every 2 Days",
+                "Every 7 Days",
+                "Monthly",
               ].map((opt) => (
                 <button
                   key={opt}

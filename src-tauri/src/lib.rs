@@ -1,5 +1,6 @@
 mod discovery;
 mod local_web;
+mod retention;
 mod setup;
 mod transfer;
 mod updater;
@@ -182,6 +183,21 @@ fn install_app_update(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn list_backup_snapshots(state: State<'_, AppState>) -> Vec<retention::BackupSnapshot> {
+    retention::list_backup_snapshots(&state.db, &state.transfer_mgr.receive_dir)
+}
+
+#[tauri::command]
+fn set_snapshot_protected(path: String, protected: bool) -> Result<(), String> {
+    retention::set_snapshot_protected(&path, protected)
+}
+
+#[tauri::command]
+fn run_retention_cleanup(state: State<'_, AppState>) -> usize {
+    retention::cleanup_expired_backups(&state.db, &state.transfer_mgr.receive_dir)
+}
+
+#[tauri::command]
 fn list_jobs(state: State<'_, AppState>) -> Result<Vec<BackupJob>, String> {
     state.db.list_jobs().map_err(map_err)
 }
@@ -232,11 +248,12 @@ pub fn trigger_backup_job(
     if let Some(rest) = job.destination_path.strip_prefix("remote://") {
         let mut parts = rest.splitn(2, '/');
         let target_ip = parts.next().unwrap_or("").trim().to_string();
-        let dest_folder = parts
+        let raw_folder = parts
             .next()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&job.name)
-            .to_string();
+            .unwrap_or(&job.name);
+        let day_folder = nexa_db::today_date_folder();
+        let dest_folder = format!("{day_folder}/{raw_folder}");
 
         transfer_mgr.start_transfer(
             app.clone(),
@@ -437,10 +454,18 @@ pub fn run() {
             // Start high-speed resumable TCP transfer receiver on port 17422
             transfer::start_transfer_server(transfer_for_web.clone());
 
-            // Start background scheduler (minute/hour/day-wise automatic backup & remote transfer)
+            // Start background scheduler (minute/hour/day-wise automatic backup & 50-day retention cleanup)
             let app_for_sched = app.handle().clone();
             std::thread::spawn(move || {
+                let mut tick: u64 = 0;
                 loop {
+                    if tick % 240 == 0 {
+                        let _ = retention::cleanup_expired_backups(
+                            &db_for_sched,
+                            &transfer_for_sched.receive_dir,
+                        );
+                    }
+                    tick = tick.wrapping_add(1);
                     std::thread::sleep(std::time::Duration::from_secs(15));
                     if let Ok(due_jobs) = db_for_sched.list_due_scheduled_jobs() {
                         for job in due_jobs {
@@ -523,6 +548,9 @@ pub fn run() {
             delete_lan_transfer,
             check_for_update,
             install_app_update,
+            list_backup_snapshots,
+            set_snapshot_protected,
+            run_retention_cleanup,
             list_jobs,
             create_job,
             delete_job,

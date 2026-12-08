@@ -4,6 +4,7 @@ import type {
   BackupFileIssue,
   BackupJob,
   BackupRun,
+  BackupSnapshot,
   CreateBackupJobInput,
   DashboardStats,
   Device,
@@ -175,6 +176,38 @@ export const api = {
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
     if (!res.ok || !data.ok) throw new Error(data.error || "Update failed");
     return data.message || "Updating...";
+  },
+
+  listBackupSnapshots: async (): Promise<BackupSnapshot[]> => {
+    if (isTauriRuntime()) return invoke<BackupSnapshot[]>("list_backup_snapshots");
+    if (typeof location !== "undefined" && location.port === "17420") {
+      try {
+        const res = await fetch("/api/snapshots");
+        if (res.ok) return (await res.json()) as BackupSnapshot[];
+      } catch {
+        // Ignore
+      }
+    }
+    return [];
+  },
+
+  setSnapshotProtected: async (path: string, isProtected: boolean): Promise<void> => {
+    if (isTauriRuntime()) {
+      return invoke<void>("set_snapshot_protected", { path, protected: isProtected });
+    }
+    const res = await fetch("/api/snapshots/protect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, protected: isProtected }),
+    });
+    if (!res.ok) throw new Error("Failed to update protection status");
+  },
+
+  runRetentionCleanup: async (): Promise<number> => {
+    if (isTauriRuntime()) return invoke<number>("run_retention_cleanup");
+    const res = await fetch("/api/snapshots/cleanup", { method: "POST" });
+    const data = (await res.json()) as { deleted?: number };
+    return data.deleted ?? 0;
   },
 
   getDashboardStats: async (): Promise<DashboardStats> => {

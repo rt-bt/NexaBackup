@@ -758,6 +758,10 @@ fn enum_to_str<T: serde::Serialize>(val: &T) -> String {
         .to_string()
 }
 
+pub fn today_date_folder() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
 pub fn parse_schedule_interval_secs(label: &str) -> Option<i64> {
     let lower = label.trim().to_ascii_lowercase();
     if lower.is_empty() || lower == "manual" {

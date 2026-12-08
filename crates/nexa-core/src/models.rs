@@ -56,6 +56,7 @@ pub enum BackupFormat {
     Direct,
     Zip,
     Rar,
+    Iso,
 }
 
 impl Default for BackupFormat {

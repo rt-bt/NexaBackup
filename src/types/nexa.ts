@@ -22,7 +22,7 @@ export interface Device {
 }
 
 export type BackupType = "full" | "incremental" | "differential";
-export type BackupFormat = "direct" | "zip" | "rar";
+export type BackupFormat = "direct" | "zip" | "rar" | "iso";
 export type CompressionMode = "none" | "fast" | "balanced" | "maximum";
 export type JobStatus =
   | "idle"
@@ -210,6 +210,16 @@ export interface UpdateCheckResult {
   latest_version: string;
   update_available: boolean;
   download_url: string;
+}
+
+export interface BackupSnapshot {
+  path: string;
+  day_folder: string;
+  job_name: string;
+  size_bytes: number;
+  age_days: number;
+  protected: boolean;
+  auto_delete_in_days: number;
 }
 
 export type NavSection =

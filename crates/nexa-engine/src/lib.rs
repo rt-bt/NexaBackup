@@ -1,3 +1,4 @@
+pub mod iso;
 pub mod scanner;
 
 use chrono::Utc;
@@ -90,7 +91,11 @@ where
     }
 
     let started = Instant::now();
-    let job_dest_dir = dest_root.join(sanitize_job_folder(&job.name));
+    let day_folder = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let job_dest_dir = dest_root
+        .join(&day_folder)
+        .join(sanitize_job_folder(&job.name));
+    let keep_forever = job.exclusions.iter().any(|e| e == "__NEXA_KEEP_FOREVER__");
     let mut last_emit = Instant::now() - Duration::from_secs(1);
 
     // Handle Archive formats (.zip or .rar)
@@ -151,6 +156,43 @@ where
             Some(run.processed_files),
             Some(&finished_at),
         )?;
+        if keep_forever {
+            let _ = fs::write(to_io_path(&job_dest_dir.join(".nexa_keep")), b"keep");
+        }
+        return Ok(run);
+    }
+
+    if job.backup_format == BackupFormat::Iso {
+        fs::create_dir_all(to_io_path(&job_dest_dir)).map_err(|e| {
+            NexaError::DestinationUnavailable(format!("{}: {e}", job_dest_dir.display()))
+        })?;
+        let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+        let iso_path = job_dest_dir.join(format!("{}-{stamp}.iso", sanitize_job_folder(&job.name)));
+        let iso_files: Vec<(PathBuf, String, u64)> = scan
+            .files
+            .iter()
+            .map(|f| (f.source_path.clone(), f.relative_path.clone(), f.size))
+            .collect();
+        iso::write_iso_image(&to_io_path(&iso_path), &iso_files).map_err(|e| NexaError::Io {
+            path: iso_path.to_string_lossy().to_string(),
+            message: e.to_string(),
+        })?;
+        run.processed_files = run.total_files;
+        run.transferred_bytes = run.total_bytes;
+        let finished_at = Utc::now().to_rfc3339();
+        run.finished_at = Some(finished_at.clone());
+        run.status = JobStatus::Completed;
+        db.finish_run(&run)?;
+        db.update_job_status(
+            &job.id,
+            &run.status,
+            Some(run.transferred_bytes),
+            Some(run.processed_files),
+            Some(&finished_at),
+        )?;
+        if keep_forever {
+            let _ = fs::write(to_io_path(&job_dest_dir.join(".nexa_keep")), b"keep");
+        }
         return Ok(run);
     }
 
@@ -200,6 +242,43 @@ where
             Some(run.processed_files),
             Some(&finished_at),
         )?;
+        if keep_forever {
+            let _ = fs::write(to_io_path(&job_dest_dir.join(".nexa_keep")), b"keep");
+        }
+        return Ok(run);
+    }
+
+    if job.backup_format == BackupFormat::Iso {
+        fs::create_dir_all(to_io_path(&job_dest_dir)).map_err(|e| {
+            NexaError::DestinationUnavailable(format!("{}: {e}", job_dest_dir.display()))
+        })?;
+        let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+        let iso_path = job_dest_dir.join(format!("{}-{stamp}.iso", sanitize_job_folder(&job.name)));
+        let iso_files: Vec<(PathBuf, String, u64)> = scan
+            .files
+            .iter()
+            .map(|f| (f.source_path.clone(), f.relative_path.clone(), f.size))
+            .collect();
+        iso::write_iso_image(&to_io_path(&iso_path), &iso_files).map_err(|e| NexaError::Io {
+            path: iso_path.to_string_lossy().to_string(),
+            message: e.to_string(),
+        })?;
+        run.processed_files = run.total_files;
+        run.transferred_bytes = run.total_bytes;
+        let finished_at = Utc::now().to_rfc3339();
+        run.finished_at = Some(finished_at.clone());
+        run.status = JobStatus::Completed;
+        db.finish_run(&run)?;
+        db.update_job_status(
+            &job.id,
+            &run.status,
+            Some(run.transferred_bytes),
+            Some(run.processed_files),
+            Some(&finished_at),
+        )?;
+        if keep_forever {
+            let _ = fs::write(to_io_path(&job_dest_dir.join(".nexa_keep")), b"keep");
+        }
         return Ok(run);
     }
 
@@ -325,6 +404,9 @@ where
         Some(run.processed_files),
         Some(&finished_at),
     )?;
+    if keep_forever {
+        let _ = fs::write(to_io_path(&job_dest_dir.join(".nexa_keep")), b"keep");
+    }
 
     let elapsed_secs = started.elapsed().as_secs_f64().max(0.001);
     let speed = (run.transferred_bytes as f64 / elapsed_secs) as u64;

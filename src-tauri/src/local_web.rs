@@ -67,6 +67,12 @@ struct JobIdRequest {
     job_id: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct ProtectSnapshotRequest {
+    path: String,
+    protected: bool,
+}
+
 pub fn detect_lan_ip() -> String {
     if let Ok(socket) = UdpSocket::bind("0.0.0.0:0") {
         if socket.connect("8.8.8.8:80").is_ok() {
@@ -412,6 +418,38 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
                 write_response(&mut stream, "500 Internal Server Error", "application/json", &body);
             }
         }
+        return;
+    }
+
+    if clean_path == "/api/snapshots" && method == "GET" {
+        let snaps = crate::retention::list_backup_snapshots(&ctx.db, &ctx.transfer_mgr.receive_dir);
+        let body = serde_json::to_vec(&snaps).unwrap_or_else(|_| b"[]".to_vec());
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/snapshots/protect" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<ProtectSnapshotRequest>(body_str.trim()) {
+            Ok(p) => match crate::retention::set_snapshot_protected(&p.path, p.protected) {
+                Ok(()) => write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}"),
+                Err(e) => {
+                    let body = serde_json::to_vec(&serde_json::json!({ "error": e })).unwrap_or_default();
+                    write_response(&mut stream, "400 Bad Request", "application/json", &body);
+                }
+            },
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": e.to_string() })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/snapshots/cleanup" && method == "POST" {
+        let deleted = crate::retention::cleanup_expired_backups(&ctx.db, &ctx.transfer_mgr.receive_dir);
+        let body = serde_json::to_vec(&serde_json::json!({ "deleted": deleted })).unwrap_or_default();
+        write_response(&mut stream, "200 OK", "application/json", &body);
         return;
     }
 
