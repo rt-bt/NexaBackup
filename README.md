@@ -8,8 +8,8 @@ NexaBackup is a production-oriented Windows multi-PC backup, recovery, synchroni
 
 ### Google Drive (Direct Links)
 - **NexaBackup Folder (All Files)**: [Open Google Drive Folder](https://drive.google.com/drive/folders/1uDP88B4h4OuELLkUfYzmd6-AUwng5xyB)
-- **Windows Installer (.msi)**: [Download NexaBackup_0.1.2_x64_en-US.msi](https://drive.usercontent.google.com/download?id=1P-PSlhtXWraW6ygWODRWAVPLoUCvt1z0&export=download&confirm=t)
-- **Windows App (.exe)**: [Download nexabackup.exe](https://drive.usercontent.google.com/download?id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq&export=download&confirm=t)
+- **Windows Installer (.msi)**: [Download Gemtech_BackUp_Machine.msi](https://drive.usercontent.google.com/download?id=1P-PSlhtXWraW6ygWODRWAVPLoUCvt1z0&export=download&confirm=t)
+- **Windows App (.exe)**: [Download Gemtech_BackUp_Machine.exe](https://drive.usercontent.google.com/download?id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq&export=download&confirm=t)
 - **Android App (.apk)**: [Download NexaBackup.apk](https://drive.usercontent.google.com/download?id=1rvtJfeDL5ClnEUIT4t5suGCDDlblaitK&export=download&confirm=t)
 
 ### GitHub Releases
