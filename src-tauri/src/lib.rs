@@ -8,8 +8,8 @@ mod updater;
 use nexa_core::{
     logging::init_logging,
     platform::{app_data_dir, detect_system_info, list_volumes},
-    AppSettings, BackupFileIssue, BackupJob, BackupRun, CreateBackupJobInput, DashboardStats,
-    Device, LogEntry, StorageLocation, SystemInfo, VolumeInfo,
+    AppSettings, BackupFileIssue, BackupJob, BackupProgressEvent, BackupRun, CreateBackupJobInput,
+    DashboardStats, Device, LogEntry, StorageLocation, SystemInfo, VolumeInfo,
 };
 use nexa_db::Database;
 use nexa_engine::{execute_local_backup, JobControl};
@@ -28,6 +28,7 @@ pub struct AppState {
     pub pairing_code: String,
     pub lan_ip: String,
     pub active_controls: Arc<Mutex<HashMap<String, Arc<JobControl>>>>,
+    pub active_progress: Arc<Mutex<HashMap<String, BackupProgressEvent>>>,
     pub transfer_mgr: transfer::TransferManager,
 }
 
@@ -219,6 +220,30 @@ fn delete_job(state: State<'_, AppState>, job_id: String) -> Result<(), String> 
 }
 
 #[tauri::command]
+fn set_job_schedule(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    job_id: String,
+    schedule_label: String,
+) -> Result<(), String> {
+    state
+        .db
+        .update_job_schedule(&job_id, &schedule_label)
+        .map_err(map_err)?;
+    let _ = app.emit("devices-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn get_active_progress(state: State<'_, AppState>) -> HashMap<String, BackupProgressEvent> {
+    state
+        .active_progress
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
 fn start_job(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -228,6 +253,7 @@ fn start_job(
         app,
         state.db.clone(),
         state.active_controls.clone(),
+        state.active_progress.clone(),
         state.transfer_mgr.clone(),
         job_id,
     )
@@ -237,6 +263,7 @@ pub fn trigger_backup_job(
     app: AppHandle,
     db: Database,
     active_controls: Arc<Mutex<HashMap<String, Arc<JobControl>>>>,
+    active_progress: Arc<Mutex<HashMap<String, BackupProgressEvent>>>,
     transfer_mgr: transfer::TransferManager,
     job_id: String,
 ) -> Result<(), String> {
@@ -286,12 +313,19 @@ pub fn trigger_backup_job(
 
     std::thread::spawn(move || {
         let app_for_progress = app.clone();
+        let prog_map = active_progress.clone();
         let res = execute_local_backup(&db, &job, control, move |evt| {
+            if let Ok(mut m) = prog_map.lock() {
+                m.insert(evt.job_id.clone(), evt.clone());
+            }
             let _ = app_for_progress.emit("backup-progress", &evt);
         });
 
         if let Ok(mut map) = active_controls.lock() {
             map.remove(&jid);
+        }
+        if let Ok(mut m) = active_progress.lock() {
+            m.remove(&jid);
         }
 
         match res {
@@ -420,6 +454,9 @@ pub fn run() {
     let controls = Arc::new(Mutex::new(HashMap::new()));
     let controls_for_sched = controls.clone();
     let controls_for_web = controls.clone();
+    let active_progress = Arc::new(Mutex::new(HashMap::new()));
+    let prog_for_sched = active_progress.clone();
+    let prog_for_web = active_progress.clone();
     let local_id_for_web2 = local_dev.id.clone();
 
     let state = AppState {
@@ -429,6 +466,7 @@ pub fn run() {
         pairing_code,
         lan_ip,
         active_controls: controls,
+        active_progress,
         transfer_mgr,
     };
 
@@ -473,6 +511,7 @@ pub fn run() {
                                 app_for_sched.clone(),
                                 db_for_sched.clone(),
                                 controls_for_sched.clone(),
+                                prog_for_sched.clone(),
                                 transfer_for_sched.clone(),
                                 job.id,
                             );
@@ -490,6 +529,7 @@ pub fn run() {
                 discovery: discovery_ctx,
                 transfer_mgr: transfer_for_web,
                 active_controls: controls_for_web,
+                active_progress: prog_for_web,
                 local_device_id: local_id_for_web2,
             });
             let local_url = format!("http://127.0.0.1:{}", local_web::LOCAL_WEB_PORT);
@@ -554,6 +594,8 @@ pub fn run() {
             list_jobs,
             create_job,
             delete_job,
+            set_job_schedule,
+            get_active_progress,
             start_job,
             pause_job,
             resume_job,

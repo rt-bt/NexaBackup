@@ -1,6 +1,6 @@
 use crate::discovery::{self, DiscoveryContext};
 use crate::transfer::TransferManager;
-use nexa_core::{CreateBackupJobInput, DeviceType};
+use nexa_core::{BackupProgressEvent, CreateBackupJobInput, DeviceType};
 use nexa_db::Database;
 use nexa_engine::JobControl;
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,7 @@ pub struct LocalWebContext {
     pub discovery: DiscoveryContext,
     pub transfer_mgr: TransferManager,
     pub active_controls: Arc<Mutex<HashMap<String, Arc<JobControl>>>>,
+    pub active_progress: Arc<Mutex<HashMap<String, BackupProgressEvent>>>,
     pub local_device_id: String,
 }
 
@@ -71,6 +72,12 @@ struct JobIdRequest {
 struct ProtectSnapshotRequest {
     path: String,
     protected: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct JobScheduleRequest {
+    job_id: String,
+    schedule_label: String,
 }
 
 pub fn detect_lan_ip() -> String {
@@ -315,6 +322,74 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
         return;
     }
 
+    if clean_path == "/api/progress" && method == "GET" {
+        let map = ctx
+            .active_progress
+            .lock()
+            .map(|m| m.clone())
+            .unwrap_or_default();
+        let body = serde_json::to_vec(&map).unwrap_or_else(|_| b"{}".to_vec());
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/jobs/schedule" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<JobScheduleRequest>(body_str.trim()) {
+            Ok(p) => match ctx.db.update_job_schedule(&p.job_id, &p.schedule_label) {
+                Ok(()) => write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}"),
+                Err(e) => {
+                    let body = serde_json::to_vec(&serde_json::json!({ "error": e.to_string() })).unwrap_or_default();
+                    write_response(&mut stream, "400 Bad Request", "application/json", &body);
+                }
+            },
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": e.to_string() })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/jobs/pause" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        if let Ok(p) = serde_json::from_str::<JobIdRequest>(body_str.trim()) {
+            if let Ok(map) = ctx.active_controls.lock() {
+                if let Some(ctrl) = map.get(&p.job_id) {
+                    ctrl.pause();
+                }
+            }
+        }
+        write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}");
+        return;
+    }
+
+    if clean_path == "/api/jobs/resume" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        if let Ok(p) = serde_json::from_str::<JobIdRequest>(body_str.trim()) {
+            if let Ok(map) = ctx.active_controls.lock() {
+                if let Some(ctrl) = map.get(&p.job_id) {
+                    ctrl.resume();
+                }
+            }
+        }
+        write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}");
+        return;
+    }
+
+    if clean_path == "/api/jobs/cancel" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        if let Ok(p) = serde_json::from_str::<JobIdRequest>(body_str.trim()) {
+            if let Ok(map) = ctx.active_controls.lock() {
+                if let Some(ctrl) = map.get(&p.job_id) {
+                    ctrl.cancel();
+                }
+            }
+        }
+        write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}");
+        return;
+    }
+
     if clean_path == "/api/jobs/start" && method == "POST" {
         let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
         match serde_json::from_str::<JobIdRequest>(body_str.trim()) {
@@ -322,6 +397,7 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
                 ctx.app.clone(),
                 ctx.db.clone(),
                 ctx.active_controls.clone(),
+                ctx.active_progress.clone(),
                 ctx.transfer_mgr.clone(),
                 p.job_id,
             ) {

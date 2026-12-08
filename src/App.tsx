@@ -130,6 +130,21 @@ export function App() {
     };
   }, [refreshAll]);
 
+  // Poll live progress & job status in local companion browser mode (port 17420)
+  useEffect(() => {
+    if (isTauriRuntime()) return;
+    if (typeof location === "undefined" || location.port !== "17420") return;
+
+    const timer = setInterval(async () => {
+      const prog = await api.getActiveProgress().catch(() => ({}));
+      setActiveProgress(prog);
+      if (Object.keys(prog).length > 0 || section === "jobs" || section === "activity") {
+        refreshAll();
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [section, refreshAll]);
+
   const handleToggleTheme = async () => {
     const nextTheme = theme === "light" ? "dark" : "light";
     setTheme(nextTheme);
@@ -217,6 +232,10 @@ export function App() {
               onPause={(id) => api.pauseJob(id)}
               onResume={(id) => api.resumeJob(id)}
               onCancel={(id) => api.cancelJob(id)}
+              onStopAuto={async (id) => {
+                await api.setJobSchedule(id, "Manual");
+                refreshAll();
+              }}
               onDelete={handleDeleteJob}
             />
           )}

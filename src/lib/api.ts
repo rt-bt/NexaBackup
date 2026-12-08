@@ -3,6 +3,7 @@ import type {
   AppSettings,
   BackupFileIssue,
   BackupJob,
+  BackupProgressEvent,
   BackupRun,
   BackupSnapshot,
   CreateBackupJobInput,
@@ -575,14 +576,64 @@ export const api = {
 
   pauseJob: async (jobId: string): Promise<void> => {
     if (isTauriRuntime()) return invoke<void>("pause_job", { jobId });
+    if (typeof location !== "undefined" && location.port === "17420") {
+      await fetch("/api/jobs/pause", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+    }
   },
 
   resumeJob: async (jobId: string): Promise<void> => {
     if (isTauriRuntime()) return invoke<void>("resume_job", { jobId });
+    if (typeof location !== "undefined" && location.port === "17420") {
+      await fetch("/api/jobs/resume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+    }
   },
 
   cancelJob: async (jobId: string): Promise<void> => {
     if (isTauriRuntime()) return invoke<void>("cancel_job", { jobId });
+    if (typeof location !== "undefined" && location.port === "17420") {
+      await fetch("/api/jobs/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+    }
+  },
+
+  setJobSchedule: async (jobId: string, scheduleLabel: string): Promise<void> => {
+    if (isTauriRuntime()) {
+      return invoke<void>("set_job_schedule", { jobId, scheduleLabel });
+    }
+    if (typeof location !== "undefined" && location.port === "17420") {
+      const res = await fetch("/api/jobs/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId, schedule_label: scheduleLabel }),
+      });
+      if (!res.ok) throw new Error("Failed to update schedule");
+    }
+  },
+
+  getActiveProgress: async (): Promise<Record<string, BackupProgressEvent>> => {
+    if (isTauriRuntime()) {
+      return invoke<Record<string, BackupProgressEvent>>("get_active_progress");
+    }
+    if (typeof location !== "undefined" && location.port === "17420") {
+      try {
+        const res = await fetch("/api/progress");
+        if (res.ok) return (await res.json()) as Record<string, BackupProgressEvent>;
+      } catch {
+        // Ignore
+      }
+    }
+    return {};
   },
 
   listRuns: async (limit = 50): Promise<BackupRun[]> => {

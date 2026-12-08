@@ -114,13 +114,22 @@ where
             .compression_method(zip::CompressionMethod::Deflated);
 
         for file in &scan.files {
+            while control.is_paused() && !control.is_cancelled() {
+                let _ = db.update_job_status(&job.id, &JobStatus::Paused, None, None, None);
+                std::thread::sleep(Duration::from_millis(250));
+            }
             if control.is_cancelled() {
+                run.status = JobStatus::Cancelled;
+                run.finished_at = Some(Utc::now().to_rfc3339());
+                let _ = db.finish_run(&run);
+                let _ = db.update_job_status(&job.id, &JobStatus::Cancelled, None, None, None);
                 return Err(NexaError::Cancelled(job.name.clone()));
             }
             let io_src = to_io_path(&file.source_path);
+            let entry_name = file.relative_path.replace('\\', "/");
             match File::open(&io_src) {
                 Ok(mut f) => {
-                    if zip_writer.start_file(&file.relative_path, options).is_ok() {
+                    if zip_writer.start_file(&entry_name, options).is_ok() {
                         let _ = std::io::copy(&mut f, &mut zip_writer);
                         run.processed_files += 1;
                         run.transferred_bytes += file.size;
@@ -139,6 +148,26 @@ where
                     );
                 }
             }
+            if last_emit.elapsed() >= Duration::from_millis(120) {
+                last_emit = Instant::now();
+                let elapsed_secs = started.elapsed().as_secs_f64().max(0.001);
+                let speed = (run.transferred_bytes as f64 / elapsed_secs) as u64;
+                on_progress(BackupProgressEvent {
+                    run_id: run.id.clone(),
+                    job_id: job.id.clone(),
+                    job_name: job.name.clone(),
+                    status: JobStatus::Running,
+                    current_file: file.relative_path.clone(),
+                    total_files: run.total_files,
+                    processed_files: run.processed_files,
+                    skipped_files: run.skipped_files,
+                    failed_files: run.failed_files,
+                    total_bytes: run.total_bytes,
+                    transferred_bytes: run.transferred_bytes,
+                    speed_bytes_per_sec: speed,
+                    percent: calc_percent(run.transferred_bytes, run.total_bytes, run.processed_files, run.total_files),
+                });
+            }
         }
         zip_writer.finish().map_err(|e| NexaError::Io {
             path: zip_path.to_string_lossy().to_string(),
@@ -156,6 +185,21 @@ where
             Some(run.processed_files),
             Some(&finished_at),
         )?;
+        on_progress(BackupProgressEvent {
+            run_id: run.id.clone(),
+            job_id: job.id.clone(),
+            job_name: job.name.clone(),
+            status: JobStatus::Completed,
+            current_file: String::new(),
+            total_files: run.total_files,
+            processed_files: run.processed_files,
+            skipped_files: run.skipped_files,
+            failed_files: run.failed_files,
+            total_bytes: run.total_bytes,
+            transferred_bytes: run.transferred_bytes,
+            speed_bytes_per_sec: 0,
+            percent: 100.0,
+        });
         if keep_forever {
             let _ = fs::write(to_io_path(&job_dest_dir.join(".nexa_keep")), b"keep");
         }
@@ -166,6 +210,21 @@ where
         fs::create_dir_all(to_io_path(&job_dest_dir)).map_err(|e| {
             NexaError::DestinationUnavailable(format!("{}: {e}", job_dest_dir.display()))
         })?;
+        on_progress(BackupProgressEvent {
+            run_id: run.id.clone(),
+            job_id: job.id.clone(),
+            job_name: job.name.clone(),
+            status: JobStatus::Running,
+            current_file: "Building ISO-9660 image...".into(),
+            total_files: run.total_files,
+            processed_files: 0,
+            skipped_files: run.skipped_files,
+            failed_files: 0,
+            total_bytes: run.total_bytes,
+            transferred_bytes: 0,
+            speed_bytes_per_sec: 0,
+            percent: 15.0,
+        });
         let stamp = Utc::now().format("%Y%m%d-%H%M%S");
         let iso_path = job_dest_dir.join(format!("{}-{stamp}.iso", sanitize_job_folder(&job.name)));
         let iso_files: Vec<(PathBuf, String, u64)> = scan
@@ -190,6 +249,21 @@ where
             Some(run.processed_files),
             Some(&finished_at),
         )?;
+        on_progress(BackupProgressEvent {
+            run_id: run.id.clone(),
+            job_id: job.id.clone(),
+            job_name: job.name.clone(),
+            status: JobStatus::Completed,
+            current_file: String::new(),
+            total_files: run.total_files,
+            processed_files: run.processed_files,
+            skipped_files: run.skipped_files,
+            failed_files: run.failed_files,
+            total_bytes: run.total_bytes,
+            transferred_bytes: run.transferred_bytes,
+            speed_bytes_per_sec: 0,
+            percent: 100.0,
+        });
         if keep_forever {
             let _ = fs::write(to_io_path(&job_dest_dir.join(".nexa_keep")), b"keep");
         }
@@ -200,14 +274,37 @@ where
         let rar_exe = [
             r"C:\Program Files\WinRAR\Rar.exe",
             r"C:\Program Files (x86)\WinRAR\Rar.exe",
+            r"C:\Program Files\WinRAR\WinRAR.exe",
+            r"C:\Program Files (x86)\WinRAR\WinRAR.exe",
         ]
         .into_iter()
-        .find(|p| Path::new(p).exists())
-        .ok_or_else(|| {
-            NexaError::InvalidConfig(
-                "WinRAR (Rar.exe) is not installed on this PC. Please install WinRAR or choose Archive (.zip) or Direct Copy.".into(),
-            )
-        })?;
+        .find(|p| Path::new(p).exists());
+
+        let Some(rar_exe) = rar_exe else {
+            let err_msg = "WinRAR (Rar.exe) is not installed on this PC. Please install WinRAR or choose Archive (.zip) / ISO / Raw Folder.".to_string();
+            run.status = JobStatus::Failed;
+            run.finished_at = Some(Utc::now().to_rfc3339());
+            run.error_message = Some(err_msg.clone());
+            let _ = db.finish_run(&run);
+            let _ = db.update_job_status(&job.id, &JobStatus::Failed, None, None, None);
+            return Err(NexaError::InvalidConfig(err_msg));
+        };
+
+        on_progress(BackupProgressEvent {
+            run_id: run.id.clone(),
+            job_id: job.id.clone(),
+            job_name: job.name.clone(),
+            status: JobStatus::Running,
+            current_file: "Compressing to .rar via WinRAR...".into(),
+            total_files: run.total_files,
+            processed_files: 0,
+            skipped_files: run.skipped_files,
+            failed_files: 0,
+            total_bytes: run.total_bytes,
+            transferred_bytes: 0,
+            speed_bytes_per_sec: 0,
+            percent: 20.0,
+        });
 
         fs::create_dir_all(to_io_path(&job_dest_dir)).map_err(|e| {
             NexaError::DestinationUnavailable(format!("{}: {e}", job_dest_dir.display()))

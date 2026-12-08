@@ -301,6 +301,17 @@ impl Database {
         self.update_job_status(job_id, &JobStatus::Completed, None, None, Some(&now))
     }
 
+    pub fn update_job_schedule(&self, job_id: &str, schedule_label: &str) -> Result<()> {
+        let conn = self.lock()?;
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE backup_jobs SET schedule_label = ?1, updated_at = ?2 WHERE id = ?3",
+            params![schedule_label, now, job_id],
+        )
+        .map_err(|e| NexaError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     pub fn update_job_status(
         &self,
         job_id: &str,

@@ -1,5 +1,5 @@
 import React from "react";
-import { Pause, Play, Plus, RotateCcw, Square, Trash2 } from "lucide-react";
+import { Pause, Play, Plus, RotateCcw, ShieldOff, Square, Trash2 } from "lucide-react";
 import type { BackupJob, BackupProgressEvent, NavSection } from "@/types/nexa";
 import { formatBytes, formatDate } from "@/lib/api";
 import { JobStatusBadge } from "@/components/StatusBadge";
@@ -12,6 +12,7 @@ interface JobsPageProps {
   onPause: (jobId: string) => void;
   onResume: (jobId: string) => void;
   onCancel: (jobId: string) => void;
+  onStopAuto?: (jobId: string) => void;
   onDelete: (jobId: string) => void;
 }
 
@@ -23,6 +24,7 @@ export const JobsPage: React.FC<JobsPageProps> = ({
   onPause,
   onResume,
   onCancel,
+  onStopAuto,
   onDelete,
 }) => {
   return (
@@ -66,27 +68,76 @@ export const JobsPage: React.FC<JobsPageProps> = ({
               <tbody className="divide-y">
                 {jobs.map((job) => {
                   const prog = activeProgress[job.id];
-                  const isRunning = prog?.status === "running" || job.status === "running";
-                  const isPaused = prog?.status === "paused" || job.status === "paused";
+                  const status = prog?.status ?? job.status;
+                  const isRunning = status === "running";
+                  const isPaused = status === "paused";
+                  const isAuto = job.schedule_label.toLowerCase() !== "manual";
+                  const pct = prog
+                    ? Math.min(100, Math.max(0, prog.percent))
+                    : status === "completed"
+                    ? 100
+                    : 0;
                   return (
                     <tr key={job.id} className="hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium">{job.name}</td>
+                      <td className="px-4 py-3 font-medium">
+                        <div>{job.name}</div>
+                        <div className="text-[10px] text-muted-foreground uppercase">
+                          {job.backup_format || "direct"}
+                        </div>
+                      </td>
                       <td className="px-4 py-3 font-mono text-[11px] max-w-xs truncate">
                         {job.source_paths.join(", ")} → {job.destination_path}
                       </td>
                       <td className="px-4 py-3 capitalize">{job.backup_type}</td>
-                      <td className="px-4 py-3">{job.schedule_label}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <span className={isAuto ? "font-medium text-primary" : "text-muted-foreground"}>
+                            {job.schedule_label}
+                          </span>
+                          {isAuto && onStopAuto && (
+                            <button
+                              onClick={() => onStopAuto(job.id)}
+                              title="Stop Auto-Backup (Switch to Manual)"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            >
+                              <ShieldOff className="w-3 h-3" />
+                              Stop Auto
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {formatDate(job.last_run_at)}
                       </td>
                       <td className="px-4 py-3">{formatBytes(job.last_size_bytes)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <JobStatusBadge status={prog?.status ?? job.status} />
-                          {prog && (isRunning || isPaused) && (
-                            <span className="text-[11px] text-muted-foreground">
-                              {prog.percent.toFixed(0)}%
+                      <td className="px-4 py-3 min-w-[170px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <JobStatusBadge status={status} />
+                            <span className="text-[11px] font-mono text-muted-foreground">
+                              {pct.toFixed(0)}%
                             </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className={`h-full transition-all ${
+                                status === "completed"
+                                  ? "bg-emerald-500"
+                                  : status === "failed" || status === "cancelled"
+                                  ? "bg-red-500"
+                                  : status === "paused"
+                                  ? "bg-amber-500"
+                                  : isRunning
+                                  ? "bg-primary animate-pulse"
+                                  : "bg-muted-foreground/30"
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          {prog && (isRunning || isPaused) && prog.current_file && (
+                            <div className="text-[10px] text-muted-foreground font-mono truncate max-w-[165px]">
+                              {prog.processed_files}/{prog.total_files} · {prog.current_file}
+                            </div>
                           )}
                         </div>
                       </td>
