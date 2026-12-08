@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { Save } from "lucide-react";
-import type { AppSettings, CompressionMode, SystemInfo } from "@/types/nexa";
-import { api } from "@/lib/api";
+import { DownloadCloud, RefreshCw, Save } from "lucide-react";
+import type { AppSettings, CompressionMode, SystemInfo, UpdateCheckResult } from "@/types/nexa";
+import { api, isTauriRuntime } from "@/lib/api";
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -17,6 +17,50 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [form, setForm] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateMsg, setUpdateMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const canSelfUpdate =
+    isTauriRuntime() || (typeof location !== "undefined" && location.port === "17420");
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateMsg(null);
+    try {
+      const info = await api.checkForUpdate();
+      setUpdateInfo(info);
+      setUpdateMsg({
+        ok: true,
+        text: info.update_available
+          ? `New update v${info.latest_version} is available! (Current: v${info.current_version})`
+          : `You are on the latest version (v${info.current_version}).`,
+      });
+    } catch (err) {
+      setUpdateMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setInstallingUpdate(true);
+    setUpdateMsg(null);
+    try {
+      const msg = await api.installAppUpdate();
+      setUpdateMsg({ ok: true, text: msg });
+    } catch (err) {
+      setUpdateMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+      setInstallingUpdate(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -134,12 +178,58 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       </div>
 
-      {/* About & OS Compatibility */}
-      <div className="bg-card border rounded-lg p-5 space-y-2 text-xs">
-        <h3 className="text-sm font-semibold">About & Windows Environment</h3>
+      {/* About & OS Compatibility + App Updates */}
+      <div className="bg-card border rounded-lg p-5 space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold">App Updates &amp; Windows Environment</h3>
+            <p className="text-xs text-muted-foreground">
+              Check for the latest NexaBackup release and update automatically.
+            </p>
+          </div>
+          {canSelfUpdate && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={checkingUpdate || installingUpdate}
+                onClick={handleCheckUpdate}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium hover:bg-accent disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+                {checkingUpdate ? "Checking..." : "Check for Updates"}
+              </button>
+              {updateInfo?.update_available && (
+                <button
+                  type="button"
+                  disabled={installingUpdate}
+                  onClick={handleInstallUpdate}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium disabled:opacity-60"
+                >
+                  <DownloadCloud className="w-3.5 h-3.5" />
+                  {installingUpdate
+                    ? "Downloading & Restarting..."
+                    : `Update to v${updateInfo.latest_version}`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {updateMsg && (
+          <div
+            className={`p-2.5 rounded text-xs ${
+              updateMsg.ok
+                ? "bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300"
+                : "bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300"
+            }`}
+          >
+            {updateMsg.text}
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2 pt-1">
           <div className="text-muted-foreground">Product Version</div>
-          <div className="font-mono">NexaBackup v{systemInfo?.app_version ?? "0.1.0"}</div>
+          <div className="font-mono">NexaBackup v{systemInfo?.app_version ?? "1.0.4"}</div>
           <div className="text-muted-foreground">Host OS</div>
           <div>{systemInfo?.os_version ?? "Detecting..."}</div>
           <div className="text-muted-foreground">Extended Long Paths (\\?\)</div>

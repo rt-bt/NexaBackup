@@ -45,6 +45,16 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        {(isDesktop || (typeof location !== "undefined" && location.port === "17420")) && (
+          <button
+            onClick={() => onNavigate("settings")}
+            title="Check for App Updates"
+            className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-primary" />
+            <span className="hidden sm:inline">Update</span>
+          </button>
+        )}
         {!isDesktop && (
           <>
             <a

@@ -2,6 +2,7 @@ mod discovery;
 mod local_web;
 mod setup;
 mod transfer;
+mod updater;
 
 use nexa_core::{
     logging::init_logging,
@@ -168,6 +169,16 @@ fn resume_lan_transfer(
 #[tauri::command]
 fn delete_lan_transfer(state: State<'_, AppState>, transfer_id: String) -> Result<(), String> {
     state.transfer_mgr.delete_transfer(&transfer_id)
+}
+
+#[tauri::command]
+fn check_for_update() -> Result<updater::UpdateCheckResult, String> {
+    updater::check_for_update()
+}
+
+#[tauri::command]
+fn install_app_update(app: AppHandle) -> Result<String, String> {
+    updater::download_and_install_update(app)
 }
 
 #[tauri::command]
@@ -510,6 +521,8 @@ pub fn run() {
             pause_lan_transfer,
             resume_lan_transfer,
             delete_lan_transfer,
+            check_for_update,
+            install_app_update,
             list_jobs,
             create_job,
             delete_job,

@@ -12,6 +12,7 @@ import type {
   StorageLocation,
   SystemInfo,
   TransferItem,
+  UpdateCheckResult,
   VolumeInfo,
 } from "@/types/nexa";
 
@@ -158,6 +159,22 @@ export const api = {
     if (!res.ok) return [];
     const data = (await res.json()) as { paths?: string[] };
     return data.paths ?? [];
+  },
+
+  checkForUpdate: async (): Promise<UpdateCheckResult> => {
+    if (isTauriRuntime()) return invoke<UpdateCheckResult>("check_for_update");
+    const res = await fetch("/api/update/check");
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Update check failed");
+    return data as UpdateCheckResult;
+  },
+
+  installAppUpdate: async (): Promise<string> => {
+    if (isTauriRuntime()) return invoke<string>("install_app_update");
+    const res = await fetch("/api/update/install", { method: "POST" });
+    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+    if (!res.ok || !data.ok) throw new Error(data.error || "Update failed");
+    return data.message || "Updating...";
   },
 
   getDashboardStats: async (): Promise<DashboardStats> => {

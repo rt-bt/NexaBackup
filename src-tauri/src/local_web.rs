@@ -378,6 +378,42 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
         return;
     }
 
+    if clean_path == "/api/update/check" && method == "GET" {
+        match crate::updater::check_for_update() {
+            Ok(info) => {
+                let body = serde_json::to_vec(&info).unwrap_or_default();
+                write_response(&mut stream, "200 OK", "application/json", &body);
+            }
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": e })).unwrap_or_default();
+                write_response(&mut stream, "500 Internal Server Error", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/update/install" && method == "POST" {
+        let is_localhost = peer_ip
+            .as_deref()
+            .map(|ip| ip == "127.0.0.1" || ip == "::1")
+            .unwrap_or(false);
+        if !is_localhost {
+            write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"Localhost only\"}");
+            return;
+        }
+        match crate::updater::download_and_install_update(ctx.app.clone()) {
+            Ok(msg) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "ok": true, "message": msg })).unwrap_or_default();
+                write_response(&mut stream, "200 OK", "application/json", &body);
+            }
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "ok": false, "error": e })).unwrap_or_default();
+                write_response(&mut stream, "500 Internal Server Error", "application/json", &body);
+            }
+        }
+        return;
+    }
+
     if clean_path == "/api/devices" && method == "GET" {
         match ctx.db.list_devices() {
             Ok(devices) => {

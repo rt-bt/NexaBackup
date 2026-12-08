@@ -205,6 +205,13 @@ export interface TransferItem {
   updated_at: number;
 }
 
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  download_url: string;
+}
+
 export type NavSection =
   | "dashboard"
   | "backup"
