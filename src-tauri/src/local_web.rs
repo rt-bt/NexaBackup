@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, UdpSocket};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_dialog::DialogExt;
 
 pub const LOCAL_WEB_PORT: u16 = 17420;
 
@@ -357,7 +358,7 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
             write_response(&mut stream, "403 Forbidden", "application/json", b"{\"paths\":[]}");
             return;
         }
-        let paths = pick_windows_folder();
+        let paths = pick_windows_folder(&ctx.app);
         let body = serde_json::to_vec(&serde_json::json!({ "paths": paths })).unwrap_or_default();
         write_response(&mut stream, "200 OK", "application/json", &body);
         return;
@@ -372,7 +373,7 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
             write_response(&mut stream, "403 Forbidden", "application/json", b"{\"paths\":[]}");
             return;
         }
-        let paths = pick_windows_files();
+        let paths = pick_windows_files(&ctx.app);
         let body = serde_json::to_vec(&serde_json::json!({ "paths": paths })).unwrap_or_default();
         write_response(&mut stream, "200 OK", "application/json", &body);
         return;
@@ -534,43 +535,32 @@ fn guess_mime(path: &str, fallback: &str) -> String {
     }
 }
 
-fn pick_windows_folder() -> Vec<String> {
-    #[cfg(target_os = "windows")]
+fn pick_windows_folder(app: &AppHandle) -> Vec<String> {
+    if let Some(folder) = app
+        .dialog()
+        .file()
+        .set_title("Select Folder for Gemtech BackUp Machine")
+        .blocking_pick_folder()
     {
-        let script = "Add-Type -AssemblyName System.Windows.Forms; \
-                      $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-                      $d.Description = 'Select Folder for NexaBackup'; \
-                      if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }";
-        if let Ok(out) = std::process::Command::new("powershell")
-            .args(["-STA", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
-            .output()
-        {
-            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !p.is_empty() {
-                return vec![p];
-            }
+        if let Ok(p) = folder.into_path() {
+            return vec![p.to_string_lossy().to_string()];
         }
     }
     vec![]
 }
 
-fn pick_windows_files() -> Vec<String> {
-    #[cfg(target_os = "windows")]
+fn pick_windows_files(app: &AppHandle) -> Vec<String> {
+    if let Some(files) = app
+        .dialog()
+        .file()
+        .set_title("Select Files for Gemtech BackUp Machine")
+        .blocking_pick_files()
     {
-        let script = "Add-Type -AssemblyName System.Windows.Forms; \
-                      $d = New-Object System.Windows.Forms.OpenFileDialog; \
-                      $d.Multiselect = $true; \
-                      if ($d.ShowDialog() -eq 'OK') { $d.FileNames | ForEach-Object { Write-Output $_ } }";
-        if let Ok(out) = std::process::Command::new("powershell")
-            .args(["-STA", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
-            .output()
-        {
-            return String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
-        }
+        return files
+            .into_iter()
+            .filter_map(|f| f.into_path().ok())
+            .map(|p| p.to_string_lossy().to_string())
+            .collect();
     }
     vec![]
 }

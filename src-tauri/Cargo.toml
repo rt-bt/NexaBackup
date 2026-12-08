@@ -1,6 +1,6 @@
 [package]
 name = "nexabackup"
-version = "1.0.8"
+version = "1.0.9"
 description = "NexaBackup - Fast. Secure. Reliable."
 authors = ["NexaBackup Team"]
 edition = "2021"
