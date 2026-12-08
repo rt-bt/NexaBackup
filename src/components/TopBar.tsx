@@ -48,7 +48,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {!isDesktop && (
           <>
             <a
-              href="https://drive.google.com/uc?export=download&id=1P-PSlhtXWraW6ygWODRWAVPLoUCvt1z0"
+              href="https://drive.usercontent.google.com/download?id=1P-PSlhtXWraW6ygWODRWAVPLoUCvt1z0&export=download&confirm=t"
               target="_blank"
               rel="noreferrer"
               title="Download Windows Installer (.msi)"
@@ -58,7 +58,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="hidden sm:inline">Windows .msi</span>
             </a>
             <a
-              href="https://drive.google.com/uc?export=download&id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq"
+              href="https://drive.usercontent.google.com/download?id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq&export=download&confirm=t"
               target="_blank"
               rel="noreferrer"
               title="Download Windows App (.exe)"
@@ -68,7 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="hidden sm:inline">Windows .exe</span>
             </a>
             <a
-              href="https://drive.google.com/uc?export=download&id=1rvtJfeDL5ClnEUIT4t5suGCDDlblaitK"
+              href="https://drive.usercontent.google.com/download?id=1rvtJfeDL5ClnEUIT4t5suGCDDlblaitK&export=download&confirm=t"
               target="_blank"
               rel="noreferrer"
               title="Download Android APK"

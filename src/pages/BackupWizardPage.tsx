@@ -357,8 +357,9 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 </div>
                 {!isDesktop && (
                   <a
-                    href="/downloads/NexaBackup.exe"
-                    download="NexaBackup.exe"
+                    href="https://drive.usercontent.google.com/download?id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq&export=download&confirm=t"
+                    target="_blank"
+                    rel="noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
                   >
                     <Download className="w-3 h-3" />

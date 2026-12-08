@@ -74,7 +74,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <a
-              href="https://drive.google.com/uc?export=download&id=1P-PSlhtXWraW6ygWODRWAVPLoUCvt1z0"
+              href="https://drive.usercontent.google.com/download?id=1P-PSlhtXWraW6ygWODRWAVPLoUCvt1z0&export=download&confirm=t"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95"
@@ -83,7 +83,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               Download Windows (.msi)
             </a>
             <a
-              href="https://drive.google.com/uc?export=download&id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq"
+              href="https://drive.usercontent.google.com/download?id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq&export=download&confirm=t"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border bg-card hover:bg-muted text-xs font-medium"
@@ -92,7 +92,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               Download Windows (.exe)
             </a>
             <a
-              href="https://drive.google.com/uc?export=download&id=1rvtJfeDL5ClnEUIT4t5suGCDDlblaitK"
+              href="https://drive.usercontent.google.com/download?id=1rvtJfeDL5ClnEUIT4t5suGCDDlblaitK&export=download&confirm=t"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border bg-card hover:bg-muted text-xs font-medium"
