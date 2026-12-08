@@ -32,6 +32,8 @@ jobs:
       - name: Prepare release assets
         shell: pwsh
         run: |
+          $pkg = Get-Content "package.json" | ConvertFrom-Json
+          "APP_VERSION=$($pkg.version)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Copy-Item "target/release/nexabackup.exe" "release-assets/NexaBackup.exe"
           $msi = Get-ChildItem "target/release/bundle/msi/*.msi" | Select-Object -First 1
@@ -43,7 +45,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: windows-latest
-          name: NexaBackup Windows (MSI & EXE)
+          name: NexaBackup v${{ env.APP_VERSION }} (Windows MSI & EXE)
           files: |
             release-assets/NexaBackup.msi
             release-assets/NexaBackup-Setup.exe

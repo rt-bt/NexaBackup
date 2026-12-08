@@ -48,7 +48,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {!isDesktop && (
           <>
             <a
-              href="https://github.com/rt-bt/NexaBackup/releases/download/windows-latest/NexaBackup.msi"
+              href="https://drive.google.com/uc?export=download&id=1P-PSlhtXWraW6ygWODRWAVPLoUCvt1z0"
               target="_blank"
               rel="noreferrer"
               title="Download Windows Installer (.msi)"
@@ -58,8 +58,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="hidden sm:inline">Windows .msi</span>
             </a>
             <a
-              href="/downloads/NexaBackup.exe"
-              download="NexaBackup.exe"
+              href="https://drive.google.com/uc?export=download&id=1k3hFCDW-eAaKNxhqDWFR1EjlqvUPxBmq"
+              target="_blank"
+              rel="noreferrer"
               title="Download Windows App (.exe)"
               className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium transition-colors"
             >
@@ -67,8 +68,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="hidden sm:inline">Windows .exe</span>
             </a>
             <a
-              href="/downloads/NexaBackup.apk"
-              download="NexaBackup.apk"
+              href="https://drive.google.com/uc?export=download&id=1rvtJfeDL5ClnEUIT4t5suGCDDlblaitK"
+              target="_blank"
+              rel="noreferrer"
               title="Download Android APK"
               className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium transition-colors"
             >
