@@ -188,10 +188,28 @@ export interface PairingInfo {
   pairing_code: string;
 }
 
+export interface TransferItem {
+  id: string;
+  target_ip: string;
+  target_name: string;
+  source_paths: string[];
+  dest_folder: string;
+  status: "running" | "paused" | "completed" | "failed";
+  total_bytes: number;
+  transferred_bytes: number;
+  files_total: number;
+  files_done: number;
+  current_file: string;
+  speed_mbps: number;
+  error: string | null;
+  updated_at: number;
+}
+
 export type NavSection =
   | "dashboard"
   | "backup"
   | "devices"
+  | "transfer"
   | "jobs"
   | "restore"
   | "storage"

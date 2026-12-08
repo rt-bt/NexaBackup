@@ -1,6 +1,7 @@
 import React from "react";
 import {
   Activity,
+  ArrowRightLeft,
   Briefcase,
   FileBarChart2,
   FolderUp,
@@ -27,6 +28,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ cl
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "backup", label: "Backup", icon: FolderUp },
   { id: "devices", label: "Devices", icon: Laptop },
+  { id: "transfer", label: "Data Transfer", icon: ArrowRightLeft },
   { id: "jobs", label: "Backup Jobs", icon: Briefcase },
   { id: "restore", label: "Restore", icon: RotateCcw },
   { id: "storage", label: "Storage", icon: HardDrive },

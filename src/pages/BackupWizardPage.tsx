@@ -19,6 +19,7 @@ import type {
   BackupType,
   CompressionMode,
   CreateBackupJobInput,
+  Device,
   VolumeInfo,
 } from "@/types/nexa";
 import {
@@ -32,13 +33,14 @@ import { executeBrowserBackup } from "@/lib/browserBackup";
 
 interface BackupWizardPageProps {
   volumes: VolumeInfo[];
+  devices?: Device[];
   onCreated: (startImmediately: boolean, jobId: string) => void;
   onBrowserProgress?: (evt: BackupProgressEvent | null) => void;
 }
 
 const STEPS = [
   "Select Source",
-  "Select Destination",
+  "Save As (Destination)",
   "Backup Options",
   "Schedule",
   "Review",
@@ -48,10 +50,12 @@ const DEFAULT_EXCLUSIONS = ["*.tmp", "*.temp", "*.log", "*.cache", "Thumbs.db"];
 
 export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
   volumes,
+  devices = [],
   onCreated,
   onBrowserProgress,
 }) => {
   const isDesktop = isTauriRuntime();
+  const remoteDevices = devices.filter((d) => !d.is_local && d.ip_address);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
@@ -59,7 +63,10 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [sources, setSources] = useState<string[]>([]);
+  const [manualSource, setManualSource] = useState("");
   const [browserFiles, setBrowserFiles] = useState<File[]>([]);
+  const [customCount, setCustomCount] = useState("1");
+  const [customUnit, setCustomUnit] = useState<"Minutes" | "Hours" | "Days">("Hours");
   const [exclusions, setExclusions] = useState<string[]>(DEFAULT_EXCLUSIONS);
   const [newExclusion, setNewExclusion] = useState("");
   const [destination, setDestination] = useState(
@@ -170,7 +177,11 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
       const created = await api.createJob(input);
 
       if (startNow) {
-        if (isDesktop) {
+        const useBackend =
+          isDesktop ||
+          destination.startsWith("remote://") ||
+          (typeof location !== "undefined" && location.port === "17420");
+        if (useBackend) {
           await api.startJob(created.id);
         } else {
           if (browserFiles.length === 0) {
@@ -306,6 +317,38 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
               </button>
             </div>
 
+            <div className="flex gap-2">
+              <input
+                value={manualSource}
+                onChange={(e) => setManualSource(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const p = manualSource.trim();
+                    if (p) {
+                      setSources((prev) => Array.from(new Set([...prev, p])));
+                      setManualSource("");
+                    }
+                  }
+                }}
+                placeholder="Or enter folder/drive path directly (e.g. D:\Data or C:\Users)"
+                className="flex-1 px-3 py-1.5 rounded-md border bg-background text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const p = manualSource.trim();
+                  if (p) {
+                    setSources((prev) => Array.from(new Set([...prev, p])));
+                    setManualSource("");
+                  }
+                }}
+                className="px-3 py-1.5 rounded-md border text-xs font-medium hover:bg-accent"
+              >
+                Add Path
+              </button>
+            </div>
+
             {/* Drive Backup Section (Always Visible) */}
             <div className="p-3 rounded-md border bg-muted/25 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -427,19 +470,52 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
         {step === 1 && (
           <div className="space-y-4">
             <div>
-              <h2 className="text-sm font-semibold">Step 2: Select Destination</h2>
+              <h2 className="text-sm font-semibold">Step 2: Save As (Select PC or Local Destination)</h2>
               <p className="text-xs text-muted-foreground">
-                {isDesktop
-                  ? "Choose a local drive, external HDD/SSD, or network folder."
-                  : "In Mobile/Web mode, NexaBackup packages your verified files into a standard .tar archive with SHA-256 manifest."}
+                Choose a connected PC/Server to auto-transfer backups over LAN, or select a local drive/folder.
               </p>
             </div>
+
+            {remoteDevices.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-primary">
+                  Save As → Remote PC / Server (Automatic LAN Transfer)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {remoteDevices.map((dev) => {
+                    const folderSlug = (name.trim() || "NexaBackup").replace(/[^a-zA-Z0-9_-]/g, "_");
+                    const remoteVal = `remote://${dev.ip_address}/${folderSlug}`;
+                    const selected = destination.startsWith(`remote://${dev.ip_address}/`);
+                    return (
+                      <button
+                        key={dev.id}
+                        type="button"
+                        onClick={() => setDestination(remoteVal)}
+                        className={`p-3 rounded-md border text-left transition-colors ${
+                          selected
+                            ? "border-primary bg-primary/10"
+                            : "hover:border-primary"
+                        }`}
+                      >
+                        <div className="text-xs font-semibold flex items-center justify-between">
+                          <span>{dev.name}</span>
+                          <span className="font-mono text-[11px] text-primary">{dev.ip_address}</span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground mt-1">
+                          Auto-saves to {dev.name} (Downloads\NexaBackup_Received\{folderSlug})
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="flex gap-2">
               <input
                 value={destination}
                 onChange={(e) => setDestination(e.target.value)}
-                readOnly={!isDesktop}
-                placeholder="e.g. D:\NexaBackups"
+                placeholder="e.g. D:\NexaBackups or remote://192.168.1.254/Backup"
                 className="flex-1 px-3 py-2 rounded-md border bg-background text-xs font-mono"
               />
               {isDesktop && (
@@ -602,23 +678,25 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
         {step === 3 && (
           <div className="space-y-4">
             <div>
-              <h2 className="text-sm font-semibold">Step 4: Schedule</h2>
+              <h2 className="text-sm font-semibold">Step 4: Schedule (Auto Backup &amp; Transfer)</h2>
               <p className="text-xs text-muted-foreground">
-                Select how often this backup should run.
+                Select minute-wise, hour-wise, or day-wise automatic backup &amp; transfer to your chosen PC.
               </p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {[
                 "Manual",
+                "Every 1 Minute",
+                "Every 5 Minutes",
                 "Every 15 Minutes",
                 "Every 30 Minutes",
                 "Hourly",
                 "Daily",
                 "Weekly",
-                "Monthly",
               ].map((opt) => (
                 <button
                   key={opt}
+                  type="button"
                   onClick={() => setScheduleLabel(opt)}
                   className={`px-3 py-2.5 rounded-md border text-xs font-medium transition-colors ${
                     scheduleLabel === opt
@@ -629,6 +707,37 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                   {opt}
                 </button>
               ))}
+            </div>
+
+            <div className="border rounded-md p-3 bg-muted/20 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium">Custom Interval: Every</span>
+              <input
+                type="number"
+                min={1}
+                max={999}
+                value={customCount}
+                onChange={(e) => setCustomCount(e.target.value)}
+                className="w-20 px-2.5 py-1.5 rounded border bg-background text-xs font-mono"
+              />
+              <select
+                value={customUnit}
+                onChange={(e) => setCustomUnit(e.target.value as "Minutes" | "Hours" | "Days")}
+                className="px-2.5 py-1.5 rounded border bg-background text-xs"
+              >
+                <option value="Minutes">Minutes</option>
+                <option value="Hours">Hours</option>
+                <option value="Days">Days</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const n = Math.max(1, parseInt(customCount || "1", 10) || 1);
+                  setScheduleLabel(`Every ${n} ${customUnit}`);
+                }}
+                className="px-3 py-1.5 rounded bg-primary text-primary-foreground text-xs font-medium"
+              >
+                Apply ({`Every ${Math.max(1, parseInt(customCount || "1", 10) || 1)} ${customUnit}`})
+              </button>
             </div>
           </div>
         )}

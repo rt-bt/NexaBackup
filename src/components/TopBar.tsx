@@ -48,6 +48,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         {!isDesktop && (
           <>
             <a
+              href="https://github.com/rt-bt/NexaBackup/releases/download/windows-latest/NexaBackup.msi"
+              target="_blank"
+              rel="noreferrer"
+              title="Download Windows Installer (.msi)"
+              className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-medium transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-primary" />
+              <span className="hidden sm:inline">Windows .msi</span>
+            </a>
+            <a
               href="/downloads/NexaBackup.exe"
               download="NexaBackup.exe"
               title="Download Windows App (.exe)"

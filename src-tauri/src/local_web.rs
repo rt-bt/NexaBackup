@@ -1,8 +1,13 @@
-use nexa_core::DeviceType;
+use crate::discovery::{self, DiscoveryContext};
+use crate::transfer::TransferManager;
+use nexa_core::{CreateBackupJobInput, DeviceType};
 use nexa_db::Database;
+use nexa_engine::JobControl;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, UdpSocket};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 
 pub const LOCAL_WEB_PORT: u16 = 17420;
@@ -13,6 +18,10 @@ pub struct LocalWebContext {
     pub db: Database,
     pub pairing_code: String,
     pub lan_ip: String,
+    pub discovery: DiscoveryContext,
+    pub transfer_mgr: TransferManager,
+    pub active_controls: Arc<Mutex<HashMap<String, Arc<JobControl>>>>,
+    pub local_device_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -30,6 +39,31 @@ struct PairResponse {
     ok: bool,
     message: String,
     devices: Vec<nexa_core::Device>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ConnectPeerRequest {
+    ip: String,
+    port: Option<u16>,
+    pairing_code: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct StartTransferRequest {
+    target_ip: String,
+    target_name: String,
+    source_paths: Vec<String>,
+    dest_folder: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TransferIdRequest {
+    transfer_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct JobIdRequest {
+    job_id: String,
 }
 
 pub fn detect_lan_ip() -> String {
@@ -85,7 +119,228 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
         return;
     }
 
-    // API endpoints for Mobile / LAN Device Sync
+    // API endpoints for Mobile / LAN Device Sync & Auto-Discovery
+    if clean_path == "/api/info" && method == "GET" {
+        let beacon = ctx.discovery.local_beacon();
+        let body = serde_json::to_vec(&beacon).unwrap_or_default();
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/pairing-info" && method == "GET" {
+        let is_localhost = peer_ip
+            .as_deref()
+            .map(|ip| ip == "127.0.0.1" || ip == "::1")
+            .unwrap_or(false);
+        if !is_localhost {
+            write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"Localhost only\"}");
+            return;
+        }
+        let body = serde_json::to_vec(&serde_json::json!({
+            "lan_ip": ctx.lan_ip,
+            "port": LOCAL_WEB_PORT,
+            "pairing_code": ctx.pairing_code,
+        }))
+        .unwrap_or_default();
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/connect-peer" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<ConnectPeerRequest>(body_str.trim()) {
+            Ok(payload) => {
+                let port = payload.port.unwrap_or(LOCAL_WEB_PORT);
+                match discovery::connect_to_peer(&ctx.discovery, &payload.ip, port, &payload.pairing_code) {
+                    Ok(devices) => {
+                        let resp = PairResponse {
+                            ok: true,
+                            message: "Connected locally!".into(),
+                            devices,
+                        };
+                        let body = serde_json::to_vec(&resp).unwrap_or_default();
+                        write_response(&mut stream, "200 OK", "application/json", &body);
+                    }
+                    Err(e) => {
+                        let resp = PairResponse {
+                            ok: false,
+                            message: e,
+                            devices: vec![],
+                        };
+                        let body = serde_json::to_vec(&resp).unwrap_or_default();
+                        write_response(&mut stream, "400 Bad Request", "application/json", &body);
+                    }
+                }
+            }
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "ok": false, "message": format!("Invalid request: {e}") })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/scan" && method == "POST" {
+        let _ = discovery::scan_lan_peers(&ctx.discovery);
+        let devices = ctx.db.list_devices().unwrap_or_default();
+        let body = serde_json::to_vec(&devices).unwrap_or_else(|_| b"[]".to_vec());
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/receive-dir" && method == "GET" {
+        let dir = ctx.transfer_mgr.receive_dir.to_string_lossy().to_string();
+        let body = serde_json::to_vec(&serde_json::json!({ "receive_dir": dir })).unwrap_or_default();
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/transfers" && method == "GET" {
+        let items = ctx.transfer_mgr.list();
+        let body = serde_json::to_vec(&items).unwrap_or_else(|_| b"[]".to_vec());
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/transfers/start" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<StartTransferRequest>(body_str.trim()) {
+            Ok(p) => match ctx.transfer_mgr.start_transfer(
+                ctx.app.clone(),
+                p.target_ip,
+                p.target_name,
+                p.source_paths,
+                p.dest_folder,
+            ) {
+                Ok(item) => {
+                    let body = serde_json::to_vec(&item).unwrap_or_default();
+                    write_response(&mut stream, "200 OK", "application/json", &body);
+                }
+                Err(e) => {
+                    let body = serde_json::to_vec(&serde_json::json!({ "error": e })).unwrap_or_default();
+                    write_response(&mut stream, "400 Bad Request", "application/json", &body);
+                }
+            },
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": format!("Invalid request: {e}") })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/transfers/pause" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<TransferIdRequest>(body_str.trim()) {
+            Ok(p) => match ctx.transfer_mgr.pause_transfer(&ctx.app, &p.transfer_id) {
+                Ok(item) => {
+                    let body = serde_json::to_vec(&item).unwrap_or_default();
+                    write_response(&mut stream, "200 OK", "application/json", &body);
+                }
+                Err(e) => {
+                    let body = serde_json::to_vec(&serde_json::json!({ "error": e })).unwrap_or_default();
+                    write_response(&mut stream, "404 Not Found", "application/json", &body);
+                }
+            },
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": e.to_string() })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/transfers/resume" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<TransferIdRequest>(body_str.trim()) {
+            Ok(p) => match ctx.transfer_mgr.resume_transfer(ctx.app.clone(), &p.transfer_id) {
+                Ok(item) => {
+                    let body = serde_json::to_vec(&item).unwrap_or_default();
+                    write_response(&mut stream, "200 OK", "application/json", &body);
+                }
+                Err(e) => {
+                    let body = serde_json::to_vec(&serde_json::json!({ "error": e })).unwrap_or_default();
+                    write_response(&mut stream, "400 Bad Request", "application/json", &body);
+                }
+            },
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": e.to_string() })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/transfers/delete" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        if let Ok(p) = serde_json::from_str::<TransferIdRequest>(body_str.trim()) {
+            let _ = ctx.transfer_mgr.delete_transfer(&p.transfer_id);
+        }
+        write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}");
+        return;
+    }
+
+    if clean_path == "/api/jobs" && method == "GET" {
+        let jobs = ctx.db.list_jobs().unwrap_or_default();
+        let body = serde_json::to_vec(&jobs).unwrap_or_else(|_| b"[]".to_vec());
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/jobs/create" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<CreateBackupJobInput>(body_str.trim()) {
+            Ok(input) => match ctx.db.create_job(input, &ctx.local_device_id) {
+                Ok(job) => {
+                    let body = serde_json::to_vec(&job).unwrap_or_default();
+                    write_response(&mut stream, "200 OK", "application/json", &body);
+                }
+                Err(e) => {
+                    let body = serde_json::to_vec(&serde_json::json!({ "error": e.to_string() })).unwrap_or_default();
+                    write_response(&mut stream, "400 Bad Request", "application/json", &body);
+                }
+            },
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": format!("Invalid job input: {e}") })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/jobs/start" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        match serde_json::from_str::<JobIdRequest>(body_str.trim()) {
+            Ok(p) => match crate::trigger_backup_job(
+                ctx.app.clone(),
+                ctx.db.clone(),
+                ctx.active_controls.clone(),
+                ctx.transfer_mgr.clone(),
+                p.job_id,
+            ) {
+                Ok(()) => write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}"),
+                Err(e) => {
+                    let body = serde_json::to_vec(&serde_json::json!({ "error": e })).unwrap_or_default();
+                    write_response(&mut stream, "400 Bad Request", "application/json", &body);
+                }
+            },
+            Err(e) => {
+                let body = serde_json::to_vec(&serde_json::json!({ "error": e.to_string() })).unwrap_or_default();
+                write_response(&mut stream, "400 Bad Request", "application/json", &body);
+            }
+        }
+        return;
+    }
+
+    if clean_path == "/api/jobs/delete" && method == "POST" {
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+        if let Ok(p) = serde_json::from_str::<JobIdRequest>(body_str.trim()) {
+            let _ = ctx.db.delete_job(&p.job_id);
+        }
+        write_response(&mut stream, "200 OK", "application/json", b"{\"ok\":true}");
+        return;
+    }
+
     if clean_path == "/api/devices" && method == "GET" {
         match ctx.db.list_devices() {
             Ok(devices) => {

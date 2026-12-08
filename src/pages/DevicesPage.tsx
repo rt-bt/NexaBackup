@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { Laptop, Link2, Plus, Server, Shield, Smartphone, Trash2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Download, Laptop, Link2, Plus, QrCode, RefreshCw, Server, Shield, Smartphone, Trash2, Upload } from "lucide-react";
+import QRCode from "qrcode";
+import jsQR from "jsqr";
 import type { Device, PairingInfo, SystemInfo } from "@/types/nexa";
 import { DeviceStatusBadge } from "@/components/StatusBadge";
 import { api, formatDate, isTauriRuntime } from "@/lib/api";
@@ -8,12 +10,14 @@ interface DevicesPageProps {
   devices: Device[];
   systemInfo: SystemInfo | null;
   onRefresh?: () => void;
+  onTransferTo?: (ip: string) => void;
 }
 
 export const DevicesPage: React.FC<DevicesPageProps> = ({
   devices,
   systemInfo,
   onRefresh,
+  onTransferTo,
 }) => {
   const isDesktop = isTauriRuntime();
   const [pairingInfo, setPairingInfo] = useState<PairingInfo | null>(null);
@@ -30,12 +34,119 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   const [manualName, setManualName] = useState("");
   const [manualIp, setManualIp] = useState("");
   const [manualOs, setManualOs] = useState("Android / Mobile");
+  const [scanning, setScanning] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrStatus, setQrStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [qrConnecting, setQrConnecting] = useState(false);
+  const qrInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (isDesktop) {
-      api.getPairingInfo().then(setPairingInfo).catch(() => {});
+    api.getPairingInfo().then(setPairingInfo).catch(() => {});
+    if (!isDesktop && onRefresh) {
+      const timer = setInterval(() => {
+        onRefresh();
+      }, 5000);
+      return () => clearInterval(timer);
     }
-  }, [isDesktop]);
+  }, [isDesktop, onRefresh]);
+
+  useEffect(() => {
+    if (!pairingInfo) {
+      setQrDataUrl(null);
+      return;
+    }
+    const payload = JSON.stringify({
+      app: "nexabackup",
+      v: 1,
+      ip: pairingInfo.lan_ip,
+      port: pairingInfo.port,
+      code: pairingInfo.pairing_code,
+      name: systemInfo?.hostname ?? "NexaBackup-System",
+    });
+    QRCode.toDataURL(payload, { width: 220, margin: 2 })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(null));
+  }, [pairingInfo, systemInfo?.hostname]);
+
+  const handleDownloadQr = () => {
+    if (!qrDataUrl) return;
+    const a = document.createElement("a");
+    a.href = qrDataUrl;
+    a.download = `nexabackup-qr-${systemInfo?.hostname || "system"}.png`;
+    a.click();
+  };
+
+  const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setQrConnecting(true);
+    setQrStatus(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Could not read QR image file"));
+        reader.readAsDataURL(file);
+      });
+
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("Invalid image file"));
+        image.src = dataUrl;
+      });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas context unavailable");
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+      const decoded = jsQR(imageData.data, imageData.width, imageData.height);
+      if (!decoded?.data) {
+        throw new Error("No valid QR code found in the uploaded image.");
+      }
+
+      const parsed = JSON.parse(decoded.data) as {
+        app?: string;
+        ip?: string;
+        port?: number;
+        code?: string;
+        name?: string;
+      };
+      if (parsed.app !== "nexabackup" || !parsed.ip || !parsed.code) {
+        throw new Error("This QR code is not a NexaBackup pairing QR code.");
+      }
+
+      const list = await api.connectPeerViaQr(parsed.ip, parsed.port ?? 17420, parsed.code);
+      setQrStatus({
+        ok: true,
+        text: `Connected locally to ${parsed.name || parsed.ip} (${parsed.ip})! ${list.length} devices synced.`,
+      });
+      onRefresh?.();
+    } catch (err) {
+      setQrStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setQrConnecting(false);
+    }
+  };
+
+  const handleScanNetwork = async () => {
+    setScanning(true);
+    try {
+      await api.scanLanDevices();
+      onRefresh?.();
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const handleLanPair = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,20 +191,105 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
         <div>
           <h2 className="text-sm font-semibold">Device Management ({devices.length})</h2>
           <p className="text-xs text-muted-foreground">
-            Pair your Mobile (`NexaBackup.apk`) and PC (`NexaBackup.exe`) over the same Wi-Fi / Hotspot.
+            LAN devices running NexaBackup are auto-discovered automatically, or pair via IP &amp; code.
           </p>
         </div>
-        <button
-          onClick={() => setShowManualForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Device
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleScanNetwork}
+            disabled={scanning}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium hover:bg-accent disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? "animate-spin" : ""}`} />
+            {scanning ? "Scanning..." : "Scan Network"}
+          </button>
+          <button
+            onClick={() => setShowManualForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Device
+          </button>
+        </div>
+      </div>
+
+      {/* QR Code Local Connect (Generate on Backup System / Upload on Restore System) */}
+      <div className="bg-card border rounded-lg p-4 space-y-4">
+        <div className="flex items-center gap-2 text-xs font-semibold">
+          <QrCode className="w-4 h-4 text-primary" />
+          QR Code Local Connect (Backup ↔ Restore System)
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {pairingInfo && qrDataUrl && (
+            <div className="border rounded-md p-3 flex items-center gap-4 bg-muted/20">
+              <img
+                src={qrDataUrl}
+                alt="NexaBackup System QR Code"
+                className="w-28 h-28 rounded border bg-white p-1 shrink-0"
+              />
+              <div className="space-y-2">
+                <div className="text-xs font-semibold">
+                  1. Backup System QR ({systemInfo?.hostname || pairingInfo.lan_ip})
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Download or scan this QR code from the system you want to restore/connect to.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleDownloadQr}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border bg-background text-xs font-medium hover:bg-accent"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download QR (.png)
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="border rounded-md p-3 flex flex-col justify-between gap-3 bg-muted/20">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold">
+                {pairingInfo ? "2. Upload QR Code (Connect Another System)" : "Upload System QR Code to Connect Locally"}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Upload the QR code image generated on the source system to pair both systems over LAN.
+              </p>
+            </div>
+            {qrStatus && (
+              <div
+                className={`p-2 rounded text-xs ${
+                  qrStatus.ok
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-900"
+                    : "bg-red-50 text-red-700 border border-red-200 dark:bg-red-950/30 dark:text-red-300 dark:border-red-900"
+                }`}
+              >
+                {qrStatus.text}
+              </div>
+            )}
+            <div>
+              <input
+                ref={qrInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleQrUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={qrConnecting}
+                onClick={() => qrInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium disabled:opacity-60"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {qrConnecting ? "Connecting..." : "Upload QR Code"}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Desktop: Show PC's LAN IP & 6-Digit Pairing Code */}
-      {isDesktop && pairingInfo && (
+      {pairingInfo && (
         <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-lg p-4 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-semibold text-blue-900 dark:text-blue-200">
@@ -240,6 +436,14 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {!dev.is_local && dev.ip_address && onTransferTo && (
+                  <button
+                    onClick={() => onTransferTo(dev.ip_address!)}
+                    className="px-2 py-1 rounded border text-[11px] font-medium hover:bg-accent"
+                  >
+                    Send Data
+                  </button>
+                )}
                 <DeviceStatusBadge status={dev.status} />
                 {!dev.is_local && (
                   <button

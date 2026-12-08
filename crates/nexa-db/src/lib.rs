@@ -274,6 +274,33 @@ impl Database {
         Ok(())
     }
 
+    pub fn list_due_scheduled_jobs(&self) -> Result<Vec<BackupJob>> {
+        let jobs = self.list_jobs()?;
+        let now = Utc::now();
+        let mut due = Vec::new();
+        for job in jobs {
+            if job.status == JobStatus::Running {
+                continue;
+            }
+            let Some(interval_secs) = parse_schedule_interval_secs(&job.schedule_label) else {
+                continue;
+            };
+            let ref_time_str = job.last_run_at.as_deref().unwrap_or(&job.created_at);
+            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ref_time_str) {
+                let elapsed = now.signed_duration_since(dt.with_timezone(&Utc)).num_seconds();
+                if elapsed >= interval_secs {
+                    due.push(job);
+                }
+            }
+        }
+        Ok(due)
+    }
+
+    pub fn mark_job_run_now(&self, job_id: &str) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.update_job_status(job_id, &JobStatus::Completed, None, None, Some(&now))
+    }
+
     pub fn update_job_status(
         &self,
         job_id: &str,
@@ -729,6 +756,39 @@ fn enum_to_str<T: serde::Serialize>(val: &T) -> String {
         .unwrap_or_default()
         .trim_matches('"')
         .to_string()
+}
+
+pub fn parse_schedule_interval_secs(label: &str) -> Option<i64> {
+    let lower = label.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower == "manual" {
+        return None;
+    }
+    if lower == "hourly" {
+        return Some(3600);
+    }
+    if lower == "daily" {
+        return Some(86400);
+    }
+    if lower == "weekly" {
+        return Some(7 * 86400);
+    }
+    if lower == "monthly" {
+        return Some(30 * 86400);
+    }
+    let nums: Vec<i64> = lower
+        .split_whitespace()
+        .filter_map(|w| w.parse::<i64>().ok())
+        .collect();
+    let n = nums.first().copied().unwrap_or(1).max(1);
+    if lower.contains("minute") || lower.contains("min") {
+        Some(n * 60)
+    } else if lower.contains("hour") {
+        Some(n * 3600)
+    } else if lower.contains("day") {
+        Some(n * 86400)
+    } else {
+        None
+    }
 }
 
 fn str_to_job_status(s: &str) -> JobStatus {

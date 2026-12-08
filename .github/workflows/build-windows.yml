@@ -1,0 +1,54 @@
+name: Build Windows MSI & EXE
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies & build Tauri Windows bundles
+        run: |
+          npm ci
+          npm run tauri build
+
+      - name: Prepare release assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Copy-Item "target/release/nexabackup.exe" "release-assets/NexaBackup.exe"
+          $msi = Get-ChildItem "target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if ($msi) { Copy-Item $msi.FullName "release-assets/NexaBackup.msi" }
+          $nsis = Get-ChildItem "target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if ($nsis) { Copy-Item $nsis.FullName "release-assets/NexaBackup-Setup.exe" }
+
+      - name: Publish Windows MSI & EXE to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-latest
+          name: NexaBackup Windows (MSI & EXE)
+          files: |
+            release-assets/NexaBackup.msi
+            release-assets/NexaBackup-Setup.exe
+            release-assets/NexaBackup.exe
+          prerelease: false
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

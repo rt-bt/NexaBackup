@@ -4,6 +4,13 @@
 
 NexaBackup is a production-oriented Windows multi-PC backup, recovery, synchronization, and remote backup application built with **Tauri 2**, **React**, **TypeScript**, **Tailwind CSS**, and a high-performance **Rust** core engine.
 
+## Downloads (GitHub Releases)
+
+- **Windows Installer (.msi)**: [Download NexaBackup.msi](https://github.com/rt-bt/NexaBackup/releases/download/windows-latest/NexaBackup.msi)
+- **Windows Setup (.exe)**: [Download NexaBackup-Setup.exe](https://github.com/rt-bt/NexaBackup/releases/download/windows-latest/NexaBackup-Setup.exe)
+- **Windows Portable (.exe)**: [Download NexaBackup.exe](https://github.com/rt-bt/NexaBackup/releases/download/windows-latest/NexaBackup.exe)
+- **Android App (.apk)**: [Download NexaBackup.apk](https://github.com/rt-bt/NexaBackup/releases/download/android-latest/NexaBackup.apk)
+
 ## Key Capabilities (Planned & Implemented)
 
 - **Multi-Mode Backup**: File-level, folder-level, and drive-level file backup; incremental and differential strategies; chunk-based transfer with smart resume.

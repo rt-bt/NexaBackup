@@ -11,6 +11,7 @@ import type {
   PairingInfo,
   StorageLocation,
   SystemInfo,
+  TransferItem,
   VolumeInfo,
 } from "@/types/nexa";
 
@@ -167,7 +168,35 @@ export const api = {
 
   getPairingInfo: async (): Promise<PairingInfo | null> => {
     if (isTauriRuntime()) return invoke<PairingInfo>("get_pairing_info");
+    if (typeof location !== "undefined" && location.port === "17420") {
+      try {
+        const res = await fetch("/api/pairing-info");
+        if (res.ok) return (await res.json()) as PairingInfo;
+      } catch {
+        // Ignore if not localhost
+      }
+    }
     return null;
+  },
+
+  connectPeerViaQr: async (ip: string, port: number, pairingCode: string): Promise<Device[]> => {
+    if (isTauriRuntime()) {
+      return invoke<Device[]>("connect_peer_qr", { ip, port, pairingCode });
+    }
+    if (typeof location !== "undefined" && location.port === "17420") {
+      const res = await fetch("/api/connect-peer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip, port, pairing_code: pairingCode }),
+      });
+      const data = (await res.json()) as { ok: boolean; message: string; devices: Device[] };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.message || "QR connection failed");
+      }
+      writeStore(WEB_KEYS.pairedDevices, data.devices);
+      return data.devices;
+    }
+    return api.pairWithPcLan(`${ip}:${port}`, pairingCode, webDevice().name);
   },
 
   pairRemoteDevice: async (params: {
@@ -279,13 +308,145 @@ export const api = {
     return [webDevice()];
   },
 
+  scanLanDevices: async (): Promise<Device[]> => {
+    if (isTauriRuntime()) return invoke<Device[]>("scan_lan_devices");
+
+    const pairedHost = localStorage.getItem(WEB_KEYS.pairedHost);
+    const sameOriginApi =
+      typeof location !== "undefined" && location.port === "17420" ? "" : pairedHost;
+
+    if (sameOriginApi !== null) {
+      try {
+        const res = await fetch(`${sameOriginApi}/api/scan`, { method: "POST" });
+        if (res.ok) {
+          const live = (await res.json()) as Device[];
+          writeStore(WEB_KEYS.pairedDevices, live);
+          return live;
+        }
+      } catch {
+        // Ignore and fall back to listDevices
+      }
+    }
+    return api.listDevices();
+  },
+
+  listTransfers: async (): Promise<TransferItem[]> => {
+    if (isTauriRuntime()) return invoke<TransferItem[]>("list_transfers");
+    if (typeof location !== "undefined" && location.port === "17420") {
+      try {
+        const res = await fetch("/api/transfers");
+        if (res.ok) return (await res.json()) as TransferItem[];
+      } catch {
+        // Ignore
+      }
+    }
+    return [];
+  },
+
+  getReceiveDir: async (): Promise<string> => {
+    if (isTauriRuntime()) return invoke<string>("get_receive_dir");
+    if (typeof location !== "undefined" && location.port === "17420") {
+      try {
+        const res = await fetch("/api/receive-dir");
+        if (res.ok) {
+          const data = (await res.json()) as { receive_dir: string };
+          return data.receive_dir;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    return "Downloads\\NexaBackup_Received";
+  },
+
+  startLanTransfer: async (params: {
+    target_ip: string;
+    target_name: string;
+    source_paths: string[];
+    dest_folder?: string;
+  }): Promise<TransferItem> => {
+    if (isTauriRuntime()) {
+      return invoke<TransferItem>("start_lan_transfer", {
+        targetIp: params.target_ip,
+        targetName: params.target_name,
+        sourcePaths: params.source_paths,
+        destFolder: params.dest_folder ?? null,
+      });
+    }
+    const res = await fetch("/api/transfers/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to start transfer");
+    return data as TransferItem;
+  },
+
+  pauseLanTransfer: async (transferId: string): Promise<TransferItem> => {
+    if (isTauriRuntime()) {
+      return invoke<TransferItem>("pause_lan_transfer", { transferId });
+    }
+    const res = await fetch("/api/transfers/pause", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transfer_id: transferId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to pause transfer");
+    return data as TransferItem;
+  },
+
+  resumeLanTransfer: async (transferId: string): Promise<TransferItem> => {
+    if (isTauriRuntime()) {
+      return invoke<TransferItem>("resume_lan_transfer", { transferId });
+    }
+    const res = await fetch("/api/transfers/resume", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transfer_id: transferId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to resume transfer");
+    return data as TransferItem;
+  },
+
+  deleteLanTransfer: async (transferId: string): Promise<void> => {
+    if (isTauriRuntime()) {
+      return invoke<void>("delete_lan_transfer", { transferId });
+    }
+    await fetch("/api/transfers/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transfer_id: transferId }),
+    });
+  },
+
   listJobs: async (): Promise<BackupJob[]> => {
     if (isTauriRuntime()) return invoke<BackupJob[]>("list_jobs");
+    if (typeof location !== "undefined" && location.port === "17420") {
+      try {
+        const res = await fetch("/api/jobs");
+        if (res.ok) return (await res.json()) as BackupJob[];
+      } catch {
+        // Fallback
+      }
+    }
     return readStore<BackupJob[]>(WEB_KEYS.jobs, []);
   },
 
   createJob: async (input: CreateBackupJobInput): Promise<BackupJob> => {
     if (isTauriRuntime()) return invoke<BackupJob>("create_job", { input });
+    if (typeof location !== "undefined" && location.port === "17420") {
+      const res = await fetch("/api/jobs/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to create job");
+      return data as BackupJob;
+    }
     const now = new Date().toISOString();
     const job: BackupJob = {
       id: crypto.randomUUID(),
@@ -319,12 +480,31 @@ export const api = {
 
   deleteJob: async (jobId: string): Promise<void> => {
     if (isTauriRuntime()) return invoke<void>("delete_job", { jobId });
+    if (typeof location !== "undefined" && location.port === "17420") {
+      await fetch("/api/jobs/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+      return;
+    }
     const jobs = readStore<BackupJob[]>(WEB_KEYS.jobs, []).filter((j) => j.id !== jobId);
     writeStore(WEB_KEYS.jobs, jobs);
   },
 
   startJob: async (jobId: string): Promise<void> => {
     if (isTauriRuntime()) return invoke<void>("start_job", { jobId });
+    if (typeof location !== "undefined" && location.port === "17420") {
+      const res = await fetch("/api/jobs/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to start job");
+      }
+    }
   },
 
   pauseJob: async (jobId: string): Promise<void> => {

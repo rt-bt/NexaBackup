@@ -74,11 +74,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <a
-              href="/downloads/NexaBackup.exe"
-              download="NexaBackup.exe"
+              href="https://github.com/rt-bt/NexaBackup/releases/download/windows-latest/NexaBackup.msi"
+              target="_blank"
+              rel="noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-95"
             >
               <Download className="w-4 h-4" />
+              Download Windows (.msi)
+            </a>
+            <a
+              href="/downloads/NexaBackup.exe"
+              download="NexaBackup.exe"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border bg-card hover:bg-muted text-xs font-medium"
+            >
+              <Download className="w-4 h-4 text-primary" />
               Download Windows (.exe)
             </a>
             <a

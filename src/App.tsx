@@ -7,6 +7,7 @@ import { BackupWizardPage } from "@/pages/BackupWizardPage";
 import { JobsPage } from "@/pages/JobsPage";
 import { ActivityPage } from "@/pages/ActivityPage";
 import { DevicesPage } from "@/pages/DevicesPage";
+import { TransferPage } from "@/pages/TransferPage";
 import { StoragePage } from "@/pages/StoragePage";
 import { RestorePage } from "@/pages/RestorePage";
 import { ReportsPage } from "@/pages/ReportsPage";
@@ -30,6 +31,7 @@ const SECTION_META: Record<NavSection, { title: string; subtitle: string }> = {
   dashboard: { title: "Dashboard", subtitle: "Real-time protection status and recent backup activity" },
   backup: { title: "Create Backup", subtitle: "Configure a new file, folder, or mobile backup job" },
   devices: { title: "Devices", subtitle: "Protected Windows PCs, Servers, and Mobile Devices" },
+  transfer: { title: "Data Transfer", subtitle: "Super-speed resumable LAN file & folder transfer" },
   jobs: { title: "Backup Jobs", subtitle: "Manage, run, pause, or inspect backup jobs" },
   restore: { title: "Restore", subtitle: "Recover files, folders, and verified restore points" },
   storage: { title: "Storage", subtitle: "Local volumes, external drives, and backup destinations" },
@@ -52,6 +54,7 @@ export function App() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [activeProgress, setActiveProgress] = useState<Record<string, BackupProgressEvent>>({});
+  const [transferTargetIp, setTransferTargetIp] = useState<string | undefined>(undefined);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -191,6 +194,7 @@ export function App() {
           {section === "backup" && (
             <BackupWizardPage
               volumes={volumes}
+              devices={devices}
               onCreated={(started) => {
                 refreshAll();
                 setSection(started ? "activity" : "jobs");
@@ -230,7 +234,14 @@ export function App() {
               devices={devices}
               systemInfo={systemInfo}
               onRefresh={refreshAll}
+              onTransferTo={(ip) => {
+                setTransferTargetIp(ip);
+                setSection("transfer");
+              }}
             />
+          )}
+          {section === "transfer" && (
+            <TransferPage devices={devices} initialTargetIp={transferTargetIp} />
           )}
           {section === "storage" && (
             <StoragePage
