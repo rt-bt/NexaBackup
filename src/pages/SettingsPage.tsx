@@ -228,8 +228,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         )}
 
         <div className="grid grid-cols-2 gap-2 pt-1">
+          <div className="text-muted-foreground">Product Name</div>
+          <div className="font-semibold">Gemtech BackUp Machine</div>
+          <div className="text-muted-foreground">Powered By</div>
+          <div className="text-xs font-medium">Simran IT Solution</div>
           <div className="text-muted-foreground">Product Version</div>
-          <div className="font-mono">NexaBackup v{systemInfo?.app_version ?? "1.0.4"}</div>
+          <div className="font-mono">v{systemInfo?.app_version ?? "1.0.7"}</div>
           <div className="text-muted-foreground">Host OS</div>
           <div>{systemInfo?.os_version ?? "Detecting..."}</div>
           <div className="text-muted-foreground">Extended Long Paths (\\?\)</div>

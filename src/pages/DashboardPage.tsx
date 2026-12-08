@@ -63,13 +63,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   return (
     <div className="space-y-6">
       {!isDesktop && (
-        <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-slate-900 text-slate-100 border border-slate-800 rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-blue-900 dark:text-blue-200">
-              NexaBackup Windows Desktop Setup
+            <h2 className="text-sm font-semibold text-white">
+              Gemtech BackUp Machine — Windows Desktop Setup
             </h2>
-            <p className="text-xs text-blue-700 dark:text-blue-300">
-              Download and run the automated Windows setup to install NexaBackup, auto-configure defaults, enable full C:\ / D:\ drive &amp; VSS backups, and open locally in your browser &amp; desktop.
+            <p className="text-xs text-slate-300 mt-0.5">
+              Powered by Simran IT Solution · Download &amp; install for full C:\ / D:\ drive, LAN auto-discovery, and scheduled backups.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">

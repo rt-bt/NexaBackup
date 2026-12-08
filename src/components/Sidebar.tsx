@@ -10,7 +10,6 @@ import {
   LayoutDashboard,
   RotateCcw,
   Settings,
-  ShieldCheck,
   X,
 } from "lucide-react";
 import type { BackupProgressEvent, NavSection } from "@/types/nexa";
@@ -23,19 +22,6 @@ interface SidebarProps {
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
-
-const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "backup", label: "Backup", icon: FolderUp },
-  { id: "devices", label: "Devices", icon: Laptop },
-  { id: "transfer", label: "Data Transfer", icon: ArrowRightLeft },
-  { id: "jobs", label: "Backup Jobs", icon: Briefcase },
-  { id: "restore", label: "Restore", icon: RotateCcw },
-  { id: "storage", label: "Storage", icon: HardDrive },
-  { id: "activity", label: "Activity", icon: Activity },
-  { id: "reports", label: "Reports", icon: FileBarChart2 },
-  { id: "settings", label: "Settings", icon: Settings },
-];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   active,
@@ -54,71 +40,120 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onCloseMobile?.();
   };
 
+  const NAV_GROUPS: {
+    heading: string;
+    items: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[];
+  }[] = [
+    {
+      heading: "PROTECTION",
+      items: [
+        { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+        { id: "backup", label: "New Backup", icon: FolderUp },
+        { id: "devices", label: "Devices & LAN", icon: Laptop },
+        { id: "transfer", label: "Data Transfer", icon: ArrowRightLeft },
+      ],
+    },
+    {
+      heading: "OPERATIONS",
+      items: [
+        { id: "jobs", label: "Backup Jobs", icon: Briefcase },
+        { id: "restore", label: "Restore", icon: RotateCcw },
+        { id: "storage", label: "Storage Volumes", icon: HardDrive },
+      ],
+    },
+    {
+      heading: "SYSTEM",
+      items: [
+        { id: "activity", label: "Activity Monitor", icon: Activity },
+        { id: "reports", label: "Reports & Logs", icon: FileBarChart2 },
+        { id: "settings", label: "Settings & Update", icon: Settings },
+      ],
+    },
+  ];
+
   const content = (
-    <aside className="w-60 h-full shrink-0 border-r bg-card flex flex-col justify-between select-none">
-      <div>
-        <div className="h-14 px-4 flex items-center justify-between border-b">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-sm">
-              <ShieldCheck className="w-5 h-5" />
+    <aside className="w-64 h-full shrink-0 border-r border-slate-800 bg-slate-950 text-slate-200 flex flex-col justify-between select-none">
+      <div className="flex-1 overflow-y-auto">
+        {/* Enterprise Brand Header */}
+        <div className="px-3.5 py-3 border-b border-slate-800/90 bg-slate-900/70">
+          <div className="flex items-center justify-between gap-2">
+            <div className="bg-white rounded px-2 py-1.5 flex items-center justify-center shadow-sm w-full">
+              <img
+                src="/gemtech-logo.png"
+                alt="Gemtech Logo"
+                className="h-8 w-auto object-contain"
+              />
             </div>
-            <div className="leading-tight">
-              <div className="font-semibold text-sm tracking-tight">NexaBackup</div>
-              <div className="text-[11px] text-muted-foreground">Fast. Secure. Reliable.</div>
+            {onCloseMobile && (
+              <button
+                onClick={onCloseMobile}
+                className="md:hidden p-1.5 rounded hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <div className="mt-2 px-0.5 leading-tight">
+            <div className="font-bold text-[13px] tracking-tight text-white">
+              Gemtech BackUp Machine
+            </div>
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5">
+              Powered by Simran IT Solution
             </div>
           </div>
-          {onCloseMobile && (
-            <button
-              onClick={onCloseMobile}
-              className="md:hidden p-1.5 rounded-md hover:bg-muted text-muted-foreground"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
         </div>
 
-        <nav className="p-2.5 space-y-0.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = active === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => handleNav(item.id)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                  isActive
-                    ? "bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-                {item.id === "activity" && runningList.length > 0 && (
-                  <span className="ml-auto inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-primary text-primary-foreground">
-                    {runningList.length}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        {/* Grouped Desktop Navigation */}
+        <nav className="p-2.5 space-y-4">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.heading} className="space-y-0.5">
+              <div className="px-2.5 pb-1 text-[10px] font-semibold tracking-wider text-slate-500">
+                {group.heading}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = active === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => handleNav(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-r text-xs font-medium transition-colors border-l-2 ${
+                      isActive
+                        ? "border-red-500 bg-red-600/15 text-white"
+                        : "border-transparent text-slate-400 hover:bg-slate-900 hover:text-slate-100"
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-red-400" : ""}`} />
+                    <span className="truncate">{item.label}</span>
+                    {item.id === "activity" && runningList.length > 0 && (
+                      <span className="ml-auto inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-semibold rounded bg-red-600 text-white">
+                        {runningList.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
       </div>
 
-      <div className="p-3 border-t bg-muted/40">
+      {/* Bottom Desktop Status Strip */}
+      <div className="p-3 border-t border-slate-800 bg-slate-900/80">
         <div className="flex items-center gap-2">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
-              runningList.length > 0 ? "bg-blue-500 animate-pulse" : "bg-emerald-500"
+              runningList.length > 0 ? "bg-red-500 animate-pulse" : "bg-emerald-500"
             }`}
           />
-          <span className="text-xs font-medium truncate">
+          <span className="text-[11px] font-semibold text-slate-200 truncate">
             {runningList.length > 0
-              ? `${runningList.length} backup${runningList.length > 1 ? "s" : ""} active`
-              : "Engine Ready"}
+              ? `${runningList.length} active operation${runningList.length > 1 ? "s" : ""}`
+              : "Backup Engine Online"}
           </span>
         </div>
-        <div className="mt-1 text-[11px] text-muted-foreground truncate">
-          Host: {hostname || "Local PC"}
+        <div className="mt-1 text-[10px] text-slate-400 font-mono truncate">
+          HOST: {hostname || "LOCAL-PC"}
         </div>
       </div>
     </aside>
