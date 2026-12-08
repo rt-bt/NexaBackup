@@ -132,6 +132,14 @@ export const api = {
 
   getVolumes: async (): Promise<VolumeInfo[]> => {
     if (isTauriRuntime()) return invoke<VolumeInfo[]>("get_volumes");
+    if (typeof location !== "undefined" && location.port === "17420") {
+      try {
+        const res = await fetch("/api/volumes");
+        if (res.ok) return (await res.json()) as VolumeInfo[];
+      } catch {
+        // Fallback
+      }
+    }
     return [
       {
         name: "Browser Download / Mobile Storage",
@@ -142,6 +150,14 @@ export const api = {
         is_removable: true,
       },
     ];
+  },
+
+  pickLocalPaths: async (mode: "folder" | "files"): Promise<string[]> => {
+    const endpoint = mode === "folder" ? "/api/pick-folder" : "/api/pick-files";
+    const res = await fetch(endpoint, { method: "POST" });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { paths?: string[] };
+    return data.paths ?? [];
   },
 
   getDashboardStats: async (): Promise<DashboardStats> => {

@@ -341,6 +341,43 @@ fn handle_connection(mut stream: std::net::TcpStream, ctx: &LocalWebContext) {
         return;
     }
 
+    if clean_path == "/api/volumes" && method == "GET" {
+        let vols = nexa_core::platform::list_volumes();
+        let body = serde_json::to_vec(&vols).unwrap_or_else(|_| b"[]".to_vec());
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/pick-folder" && method == "POST" {
+        let is_localhost = peer_ip
+            .as_deref()
+            .map(|ip| ip == "127.0.0.1" || ip == "::1")
+            .unwrap_or(false);
+        if !is_localhost {
+            write_response(&mut stream, "403 Forbidden", "application/json", b"{\"paths\":[]}");
+            return;
+        }
+        let paths = pick_windows_folder();
+        let body = serde_json::to_vec(&serde_json::json!({ "paths": paths })).unwrap_or_default();
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if clean_path == "/api/pick-files" && method == "POST" {
+        let is_localhost = peer_ip
+            .as_deref()
+            .map(|ip| ip == "127.0.0.1" || ip == "::1")
+            .unwrap_or(false);
+        if !is_localhost {
+            write_response(&mut stream, "403 Forbidden", "application/json", b"{\"paths\":[]}");
+            return;
+        }
+        let paths = pick_windows_files();
+        let body = serde_json::to_vec(&serde_json::json!({ "paths": paths })).unwrap_or_default();
+        write_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
     if clean_path == "/api/devices" && method == "GET" {
         match ctx.db.list_devices() {
             Ok(devices) => {
@@ -459,4 +496,45 @@ fn guess_mime(path: &str, fallback: &str) -> String {
     } else {
         "application/octet-stream".to_string()
     }
+}
+
+fn pick_windows_folder() -> Vec<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = "Add-Type -AssemblyName System.Windows.Forms; \
+                      $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
+                      $d.Description = 'Select Folder for NexaBackup'; \
+                      if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }";
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args(["-STA", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .output()
+        {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !p.is_empty() {
+                return vec![p];
+            }
+        }
+    }
+    vec![]
+}
+
+fn pick_windows_files() -> Vec<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = "Add-Type -AssemblyName System.Windows.Forms; \
+                      $d = New-Object System.Windows.Forms.OpenFileDialog; \
+                      $d.Multiselect = $true; \
+                      if ($d.ShowDialog() -eq 'OK') { $d.FileNames | ForEach-Object { Write-Output $_ } }";
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args(["-STA", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .output()
+        {
+            return String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+    }
+    vec![]
 }

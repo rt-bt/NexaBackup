@@ -24,6 +24,8 @@ export const TransferPage: React.FC<TransferPageProps> = ({
   initialTargetIp,
 }) => {
   const isDesktop = isTauriRuntime();
+  const isLocalWeb = typeof location !== "undefined" && location.port === "17420";
+  const hasHostAccess = isDesktop || isLocalWeb;
   const remoteDevices = devices.filter((d) => !d.is_local && d.ip_address);
 
   const [targetIp, setTargetIp] = useState(
@@ -76,22 +78,34 @@ export const TransferPage: React.FC<TransferPageProps> = ({
   }, [isDesktop, transfers, refreshTransfers]);
 
   const pickFolders = async () => {
-    if (!isDesktop) return;
-    const selected = await open({ directory: true, multiple: true });
-    if (Array.isArray(selected)) {
-      setSourcePaths((prev) => Array.from(new Set([...prev, ...selected])));
-    } else if (typeof selected === "string") {
-      setSourcePaths((prev) => Array.from(new Set([...prev, selected])));
+    if (isDesktop) {
+      const selected = await open({ directory: true, multiple: true });
+      if (Array.isArray(selected)) {
+        setSourcePaths((prev) => Array.from(new Set([...prev, ...selected])));
+      } else if (typeof selected === "string") {
+        setSourcePaths((prev) => Array.from(new Set([...prev, selected])));
+      }
+    } else if (isLocalWeb) {
+      const selected = await api.pickLocalPaths("folder");
+      if (selected.length > 0) {
+        setSourcePaths((prev) => Array.from(new Set([...prev, ...selected])));
+      }
     }
   };
 
   const pickFiles = async () => {
-    if (!isDesktop) return;
-    const selected = await open({ directory: false, multiple: true });
-    if (Array.isArray(selected)) {
-      setSourcePaths((prev) => Array.from(new Set([...prev, ...selected])));
-    } else if (typeof selected === "string") {
-      setSourcePaths((prev) => Array.from(new Set([...prev, selected])));
+    if (isDesktop) {
+      const selected = await open({ directory: false, multiple: true });
+      if (Array.isArray(selected)) {
+        setSourcePaths((prev) => Array.from(new Set([...prev, ...selected])));
+      } else if (typeof selected === "string") {
+        setSourcePaths((prev) => Array.from(new Set([...prev, selected])));
+      }
+    } else if (isLocalWeb) {
+      const selected = await api.pickLocalPaths("files");
+      if (selected.length > 0) {
+        setSourcePaths((prev) => Array.from(new Set([...prev, ...selected])));
+      }
     }
   };
 
@@ -230,7 +244,7 @@ export const TransferPage: React.FC<TransferPageProps> = ({
         {/* Source Selector */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            {isDesktop && (
+            {hasHostAccess && (
               <>
                 <button
                   type="button"

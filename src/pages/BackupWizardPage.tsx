@@ -55,6 +55,8 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
   onBrowserProgress,
 }) => {
   const isDesktop = isTauriRuntime();
+  const isLocalWeb = typeof location !== "undefined" && location.port === "17420";
+  const hasHostAccess = isDesktop || isLocalWeb;
   const remoteDevices = devices.filter((d) => !d.is_local && d.ip_address);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -94,6 +96,11 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
       } else if (typeof selected === "string") {
         setSources((prev) => Array.from(new Set([...prev, selected])));
       }
+    } else if (isLocalWeb) {
+      const selected = await api.pickLocalPaths("folder");
+      if (selected.length > 0) {
+        setSources((prev) => Array.from(new Set([...prev, ...selected])));
+      }
     } else {
       folderInputRef.current?.click();
     }
@@ -110,6 +117,11 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
         setSources((prev) => Array.from(new Set([...prev, ...selected])));
       } else if (typeof selected === "string") {
         setSources((prev) => Array.from(new Set([...prev, selected])));
+      }
+    } else if (isLocalWeb) {
+      const selected = await api.pickLocalPaths("files");
+      if (selected.length > 0) {
+        setSources((prev) => Array.from(new Set([...prev, ...selected])));
       }
     } else {
       fileInputRef.current?.click();
@@ -128,6 +140,11 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
       } else if (typeof selected === "string") {
         setSources((prev) => Array.from(new Set([...prev, selected])));
       }
+    } else if (isLocalWeb) {
+      const selected = await api.pickLocalPaths("folder");
+      if (selected.length > 0) {
+        setSources((prev) => Array.from(new Set([...prev, ...selected])));
+      }
     } else {
       folderInputRef.current?.click();
     }
@@ -145,14 +162,20 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
   };
 
   const pickDestination = async () => {
-    if (!isDesktop) return;
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      title: "Select Backup Destination Folder",
-    });
-    if (typeof selected === "string") {
-      setDestination(selected);
+    if (isDesktop) {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: "Select Backup Destination Folder",
+      });
+      if (typeof selected === "string") {
+        setDestination(selected);
+      }
+    } else if (isLocalWeb) {
+      const selected = await api.pickLocalPaths("folder");
+      if (selected[0]) {
+        setDestination(selected[0]);
+      }
     }
   };
 
@@ -368,7 +391,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 )}
               </div>
 
-              {isDesktop ? (
+              {hasHostAccess ? (
                 <div className="flex flex-wrap gap-2">
                   {volumes.map((v) => (
                     <button
@@ -519,7 +542,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 placeholder="e.g. D:\NexaBackups or remote://192.168.1.254/Backup"
                 className="flex-1 px-3 py-2 rounded-md border bg-background text-xs font-mono"
               />
-              {isDesktop && (
+              {hasHostAccess && (
                 <button
                   onClick={pickDestination}
                   className="px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium"
@@ -528,7 +551,7 @@ export const BackupWizardPage: React.FC<BackupWizardPageProps> = ({
                 </button>
               )}
             </div>
-            {isDesktop && (
+            {hasHostAccess && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
                 {volumes.map((v) => (
                   <button
