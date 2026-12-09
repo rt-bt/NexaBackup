@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 pub const TRANSFER_TCP_PORT: u16 = 17422;
-const CHUNK_SIZE: usize = 1024 * 1024; // 1 MB buffer for wire-speed LAN transfer
+const CHUNK_SIZE: usize = 4 * 1024 * 1024; // 4 MB buffer for maximum LAN throughput
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransferItem {

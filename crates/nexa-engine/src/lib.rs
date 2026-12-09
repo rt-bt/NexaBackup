@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const DEFAULT_BUFFER_SIZE: usize = 1024 * 1024; // 1 MiB streaming buffer
+const DEFAULT_BUFFER_SIZE: usize = 4 * 1024 * 1024; // 4 MiB high-speed streaming buffer
 
 #[derive(Debug, Default)]
 pub struct JobControl {
@@ -109,10 +109,19 @@ where
             path: zip_path.to_string_lossy().to_string(),
             message: e.to_string(),
         })?;
-        let mut zip_writer = zip::ZipWriter::new(zip_file);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let mut zip_writer = zip::ZipWriter::new(BufWriter::with_capacity(DEFAULT_BUFFER_SIZE, zip_file));
+        let options = match job.compression {
+            nexa_core::CompressionMode::None => zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+            nexa_core::CompressionMode::Maximum => zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .compression_level(Some(6)),
+            _ => zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .compression_level(Some(1)),
+        };
 
+        let mut copy_buf = vec![0u8; 2 * 1024 * 1024];
         for file in &scan.files {
             while control.is_paused() && !control.is_cancelled() {
                 let _ = db.update_job_status(&job.id, &JobStatus::Paused, None, None, None);
@@ -130,7 +139,14 @@ where
             match File::open(&io_src) {
                 Ok(mut f) => {
                     if zip_writer.start_file(&entry_name, options).is_ok() {
-                        let _ = std::io::copy(&mut f, &mut zip_writer);
+                        loop {
+                            match f.read(&mut copy_buf) {
+                                Ok(0) | Err(_) => break,
+                                Ok(n) => {
+                                    let _ = zip_writer.write_all(&copy_buf[..n]);
+                                }
+                            }
+                        }
                         run.processed_files += 1;
                         run.transferred_bytes += file.size;
                         if job.verify_after_backup {
@@ -312,7 +328,7 @@ where
         let stamp = Utc::now().format("%Y%m%d-%H%M%S");
         let rar_path = job_dest_dir.join(format!("{}-{stamp}.rar", sanitize_job_folder(&job.name)));
         let mut cmd = std::process::Command::new(rar_exe);
-        cmd.arg("a").arg("-r").arg(&rar_path);
+        cmd.arg("a").arg("-r").arg("-m1").arg("-mt8").arg(&rar_path);
         for src in &job.source_paths {
             cmd.arg(src);
         }
@@ -549,6 +565,14 @@ pub fn copy_and_hash_file(
             path: parent.to_string_lossy().to_string(),
             message: e.to_string(),
         })?;
+    }
+
+    if !verify {
+        fs::copy(&io_src, &io_dest).map_err(|e| NexaError::Io {
+            path: dest.to_string_lossy().to_string(),
+            message: e.to_string(),
+        })?;
+        return Ok((String::new(), false));
     }
 
     let tmp_dest = PathBuf::from(format!("{}.nexapart", io_dest.to_string_lossy()));
